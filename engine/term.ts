@@ -37,6 +37,7 @@ function spawn() {
 
 function handle(line: string) {
   let m: any; try { m = JSON.parse(line); } catch { return; }
+  if (!m || typeof m !== "object") return;   // "null", numbers, strings: ignore (null.t used to crash the process)
   if (m.t === "in" && typeof m.d === "string" && m.d.length < 262144) {
     if (dead) { spawn(); return; }           // any key after exit restarts the shell
     proc?.terminal?.write(Buffer.from(m.d, "base64"));

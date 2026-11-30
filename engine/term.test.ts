@@ -25,3 +25,12 @@ test("exits when stdin closes", async () => {
   p.stdin.end(); const code = await Promise.race([p.exited, new Promise((r) => setTimeout(() => r("hang"), 4000))]);
   expect(code).toBe(0);
 });
+test("hostile or malformed input lines never crash it", async () => {
+  const p = start(); await new Promise((r) => setTimeout(r, 500));
+  for (const l of ["null", "123", '"x"', "[]", "{", '{"t":"in","d":5}', '{"t":"resize","cols":"x","rows":{}}']) p.stdin.write(l + "\n");
+  p.stdin.flush();
+  p.stdin.write(JSON.stringify({ t: "in", d: b64("echo STILL$((1+1))\n") }) + "\n"); p.stdin.flush();
+  const out = await readUntil(p, /STILL2/);
+  expect(out).toMatch(/STILL2/);
+  p.kill();
+});

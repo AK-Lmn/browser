@@ -6,6 +6,12 @@ import WebKit
 // That web view has its own non-persistent data store, no tracker rules, a single script handler,
 // and refuses every navigation except its own local page, so no tab page can ever reach the shell.
 
+/// engine/ next to the repo, found from the real executable path (argv[0] can be a bare name or a relative path).
+func engineDir() -> URL {
+    let exe = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).resolvingSymlinksInPath()
+    return exe.deletingLastPathComponent().appendingPathComponent("../../../../../engine").standardized
+}
+
 final class TermWebView: WKWebView {
     // xterm keeps its selection internally, so route Edit > Copy through the page.
     @objc func copy(_ sender: Any?) {
@@ -41,8 +47,7 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         paneH = h >= TerminalPane.minH ? CGFloat(h) : TerminalPane.defaultH
         let w = UserDefaults.standard.double(forKey: "termWidth")
         if w >= 240 { paneW = CGFloat(w) }
-        let root = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine"
-        let base = URL(fileURLWithPath: root).standardized
+        let base = engineDir()
         pageURL = base.appendingPathComponent("vendor/term.html")
         let cfg = WKWebViewConfiguration()           // private: never shares the tabs' configuration
         cfg.websiteDataStore = .nonPersistent()
@@ -142,10 +147,10 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     // MARK: engine/term.ts process
     func launch() {
         let bun = NSHomeDirectory() + "/.bun/bin/bun"
-        let script = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/term.ts"
+        let script = engineDir().appendingPathComponent("term.ts").path
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
-        p.arguments = [URL(fileURLWithPath: script).standardized.path]
+        p.arguments = [script]
         var env = ProcessInfo.processInfo.environment
         for k in ["BENCH", "BROWSER_DEMO", "PLUS_SNAP"] { env.removeValue(forKey: k) }
         p.environment = env

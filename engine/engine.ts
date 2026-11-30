@@ -3,11 +3,18 @@
 import { readPage, STYLE } from "./reader"
 const port = Number(process.env.PORT ?? 7777)
 const esc = (s: string) => s.replace(/</g, "&lt;")
+// Only the app itself may use this port. A web page in any browser can aim a request at 127.0.0.1 (CSRF, DNS rebinding),
+// and this server fetches whatever URL it is given, so refuse foreign Host headers, Origin-carrying requests and cross-site fetches.
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
+const foreign = (req: Request) => !LOOPBACK_HOST.test(req.headers.get("host") ?? "") || req.headers.has("origin") || /^(cross-site|same-site)$/.test(req.headers.get("sec-fetch-site") ?? "")
+// Started by the app with EXIT_WITH_PARENT=1: quit when the app dies (even by SIGKILL) instead of lingering on the port.
+if (process.env.EXIT_WITH_PARENT === "1") { const p0 = process.ppid; setInterval(() => { if (process.ppid !== p0) process.exit(0) }, 2000) }
 
 Bun.serve({
   port,
   hostname: "127.0.0.1",
   async fetch(req) {
+    if (foreign(req)) return new Response("forbidden", { status: 403 })
     const t0 = performance.now()
     const target = new URL(req.url).searchParams.get("url")
     if (!target) return new Response("missing ?url=", { status: 400 })

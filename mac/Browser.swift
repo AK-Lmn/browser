@@ -301,7 +301,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls {
             guard let c = URLComponents(url: u, resolvingAgainstBaseURL: false), c.host == "open",
-                  let raw = c.queryItems?.first(where: { $0.name == "url" })?.value, let target = URL(string: raw) else { continue }
+                  let raw = c.queryItems?.first(where: { $0.name == "url" })?.value, let target = URL(string: raw), ["http", "https"].contains(target.scheme?.lowercased() ?? "") else { continue }   // never file:, javascript: or app schemes
             if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
         }
     }
@@ -905,10 +905,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func startEngine() {
         let bun = NSHomeDirectory() + "/.bun/bin/bun"
-        let script = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/engine.ts"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
-        p.arguments = [URL(fileURLWithPath: script).standardized.path]
+        p.arguments = [engineDir().appendingPathComponent("engine.ts").path]
+        var env = ProcessInfo.processInfo.environment
+        env["EXIT_WITH_PARENT"] = "1"           // the engine quits if the app is killed, so no stray server stays on 7777
+        p.environment = env
         try? p.run(); engine = p
     }
     @objc func toggleEngine() {
