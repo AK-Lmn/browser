@@ -17,8 +17,8 @@ func resolve(_ raw: String) -> URL {
 
 final class PillRow: NSTableRowView {
     override func drawSelection(in r: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.10).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 2), xRadius: 10, yRadius: 10).fill()
+        NSColor.labelColor.withAlphaComponent(0.12).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: SB.rowRadius, yRadius: SB.rowRadius).fill()
     }
 }
 final class PaddedCell: NSTextFieldCell {
@@ -36,7 +36,13 @@ final class Tab {
     var t0 = Date()
     var status = 200
     var fellBack = false
+    var id = UUID()
+    var space = UUID()
+    var folder: UUID?
     var pinned = false
+    var pinnedURL: URL?   // set when pinned; Cmd+W resets to it
+    var favicon: NSImage?
+    var faviconHost = ""
     var pending: URL?   // restored tab: load only when first shown (keeps startup light)
 }
 
@@ -44,6 +50,20 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var window: NSWindow!
     let bar = NSTextField()
     let table = NSTableView()
+    let tint = TintView()
+    let grid = PinGridView()
+    let sep1 = NSBox()
+    let spaceBtn = NSButton(title: "Personal", target: nil, action: nil)
+    let dots = SpaceDotsView()
+    var sideView: NSView!
+    var gridH: NSLayoutConstraint!
+    var scrollTop: NSLayoutConstraint!
+    var sideW: NSLayoutConstraint!
+    var spaces: [Space] = []
+    var curSpace: Space!
+    var folders: [Folder] = []
+    var rows: [Row] = []
+    var saveWork: DispatchWorkItem?
     let container = NSView()
     var tabs: [Tab] = []
     var cur = 0
@@ -93,8 +113,22 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let root = NSVisualEffectView()
         root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
         window.contentView = root
+        let first = Space(name: "Personal"); spaces = [first]; curSpace = first
+        tint.set(first.color.color, animated: false)
+
+        // Tint layer (per-space colour) sits between the vibrancy and all content.
+        root.addSubview(tint)
+        tint.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([tint.leadingAnchor.constraint(equalTo: root.leadingAnchor), tint.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            tint.topAnchor.constraint(equalTo: root.topAnchor), tint.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 
         let side = NSView(); side.translatesAutoresizingMaskIntoConstraints = false
+        side.wantsLayer = true; side.layer?.masksToBounds = true
+        sideView = side
+
+        spaceBtn.isBordered = false; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
+        spaceBtn.translatesAutoresizingMaskIntoConstraints = false
+        spaceBtn.setAccessibilityLabel("Space name")
 
         let c = PaddedCell(textCell: ""); c.isEditable = true; c.isScrollable = true; c.usesSingleLineMode = true
         c.font = .systemFont(ofSize: 13); c.placeholderString = "Search or enter URL"
@@ -106,16 +140,15 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.delegate = self; bar.target = self; bar.action = #selector(go)
         bar.translatesAutoresizingMaskIntoConstraints = false
 
-        let newBtn = NSButton(title: "＋  New Tab", target: self, action: #selector(newTab))
-        newBtn.isBordered = false; newBtn.contentTintColor = .secondaryLabelColor
-        newBtn.font = .systemFont(ofSize: 13, weight: .medium); newBtn.alignment = .left
-        newBtn.translatesAutoresizingMaskIntoConstraints = false
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .separator
 
         let col = NSTableColumn(identifier: .init("t")); col.resizingMask = .autoresizingMask
         table.addTableColumn(col); table.headerView = nil
         table.dataSource = self; table.delegate = self
-        table.style = .plain; table.rowHeight = 38; table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.style = .plain; table.rowHeight = SB.rowH; table.intercellSpacing = NSSize(width: 0, height: 2)
         table.backgroundColor = .clear; table.selectionHighlightStyle = .regular
+        table.target = self; table.doubleAction = #selector(rowDouble)
         let scroll = NSScrollView(); scroll.documentView = table
         scroll.drawsBackground = false; scroll.hasVerticalScroller = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -123,22 +156,53 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         status.font = .monospacedSystemFont(ofSize: 11, weight: .regular); status.textColor = .tertiaryLabelColor
         status.lineBreakMode = .byTruncatingTail; status.translatesAutoresizingMaskIntoConstraints = false
 
-        side.addSubview(bar); side.addSubview(newBtn); side.addSubview(scroll); side.addSubview(status)
+        // footer: toggle sidebar glyph, space dots, space menu
+        let footer = NSView(); footer.translatesAutoresizingMaskIntoConstraints = false
+        func fbtn(_ sym: String, _ a: Selector) -> NSButton {
+            let b = NSButton(); b.isBordered = false; b.bezelStyle = .regularSquare; b.imagePosition = .imageOnly
+            b.image = NSImage(systemSymbolName: sym, accessibilityDescription: sym)?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+            b.contentTintColor = .tertiaryLabelColor; b.target = self; b.action = a; b.translatesAutoresizingMaskIntoConstraints = false; return b
+        }
+        let lib = fbtn("sidebar.left", #selector(toggleSidebar))
+        let chev = fbtn("chevron.down", #selector(spaceMenu(_:)))
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        dots.onSelect = { [weak self] i in self?.switchSpace(i) }
+        footer.addSubview(lib); footer.addSubview(dots); footer.addSubview(chev)
         NSLayoutConstraint.activate([
+            lib.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), lib.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            chev.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16), chev.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            dots.centerXAnchor.constraint(equalTo: footer.centerXAnchor), dots.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            dots.heightAnchor.constraint(equalToConstant: 16),
+        ])
+
+        side.addSubview(spaceBtn); side.addSubview(bar); side.addSubview(grid); side.addSubview(sep1)
+        side.addSubview(scroll); side.addSubview(status); side.addSubview(footer)
+        gridH = grid.heightAnchor.constraint(equalToConstant: 0)
+        scrollTop = scroll.topAnchor.constraint(equalTo: sep1.bottomAnchor, constant: 4)
+        sideW = side.widthAnchor.constraint(equalToConstant: SB.width)
+        NSLayoutConstraint.activate([
+            spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76),
+            spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: side.trailingAnchor, constant: -12),
+            spaceBtn.centerYAnchor.constraint(equalTo: side.topAnchor, constant: 23),
             bar.topAnchor.constraint(equalTo: side.topAnchor, constant: 46),
             bar.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -8),
             bar.heightAnchor.constraint(equalToConstant: 34),
-            newBtn.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 10),
-            newBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16),
-            scroll.topAnchor.constraint(equalTo: newBtn.bottomAnchor, constant: 6),
+            grid.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 10),
+            grid.leadingAnchor.constraint(equalTo: side.leadingAnchor), grid.trailingAnchor.constraint(equalTo: side.trailingAnchor), gridH,
+            sep1.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
+            sep1.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 9), sep1.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -9),
+            scrollTop,
             scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -4),
-            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -6),
+            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -4),
             status.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16),
             status.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -8),
-            status.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -12),
-            side.widthAnchor.constraint(equalToConstant: 256),
+            status.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -2),
+            status.heightAnchor.constraint(equalToConstant: 14),
+            footer.leadingAnchor.constraint(equalTo: side.leadingAnchor), footer.trailingAnchor.constraint(equalTo: side.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: side.bottomAnchor), footer.heightAnchor.constraint(equalToConstant: SB.footerH),
+            sideW,
         ])
 
         container.wantsLayer = true
@@ -182,48 +246,118 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
         }
     }
-    // MARK: session restore + pinned tabs (~/Library/Application Support/browser/session.json)
+    // MARK: session restore + pinned tabs + spaces (~/Library/Application Support/browser/session.json, version 2)
     var sessionURL: URL { statsURL.deletingLastPathComponent().appendingPathComponent("session.json") }
+    func tabURL(_ t: Tab) -> String { t.pending?.absoluteString ?? t.shown }
     func save() {
         if benchActive { return }
-        let rows: [[String: Any]] = tabs.compactMap { t in
-            let u = t.pending?.absoluteString ?? t.shown
-            guard u.hasPrefix("http") else { return nil }
-            return ["url": u, "title": t.title, "pinned": t.pinned]
+        saveWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.saveNow() }
+        saveWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+    }
+    func saveNow() {
+        if benchActive || spaces.isEmpty { return }
+        let saved = tabs.filter { tabURL($0).hasPrefix("http") }
+        let ids = Set(saved.map { $0.id })
+        let tabRows: [[String: Any]] = saved.map { t in
+            ["id": t.id.uuidString, "url": tabURL(t), "title": t.title, "pinnedURL": t.pinnedURL?.absoluteString ?? NSNull()] }
+        let sp: [[String: Any]] = spaces.map { s in
+            let mine = saved.filter { $0.space == s.id }
+            let fl: [[String: Any]] = folders.filter { $0.space == s.id }.map { f in
+                ["id": f.id.uuidString, "name": f.name, "expanded": f.expanded,
+                 "tabs": mine.filter { !$0.pinned && $0.folder == f.id }.map { $0.id.uuidString }] }
+            let fids = Set(folders.map { $0.id })
+            return ["id": s.id.uuidString, "name": s.name, "color": s.colorName,
+                    "selected": (s.selected.flatMap { ids.contains($0) ? $0.uuidString : nil }) ?? NSNull(),
+                    "pins": mine.filter { $0.pinned }.map { $0.id.uuidString },
+                    "folders": fl,
+                    "today": mine.filter { !$0.pinned && ($0.folder == nil || !fids.contains($0.folder!)) }.map { $0.id.uuidString }]
         }
-        let curURL = tabs.indices.contains(cur) ? (tabs[cur].pending?.absoluteString ?? tabs[cur].shown) : ""
-        let obj: [String: Any] = ["tabs": rows, "current": curURL]
+        let obj: [String: Any] = ["version": 2, "currentSpace": curSpace.id.uuidString, "spaces": sp, "tabs": tabRows]
         if let d = try? JSONSerialization.data(withJSONObject: obj) { try? d.write(to: sessionURL, options: .atomic) }
     }
+    func makeTab(space: UUID) -> Tab {
+        let t = Tab(config: config)
+        t.space = space
+        t.web.navigationDelegate = self; t.web.autoresizingMask = [.width, .height]
+        return t
+    }
     func restore() -> Bool {
-        guard let d = try? Data(contentsOf: sessionURL), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let rows = o["tabs"] as? [[String: Any]], !rows.isEmpty else { return false }
+        guard let d = try? Data(contentsOf: sessionURL), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
+        if (o["version"] as? Int) == 2 { return restoreV2(o) }
+        // v1: {"tabs":[{url,title,pinned}], "current": url}. One space "Personal", pins in file order, the rest in today.
+        guard let rows = o["tabs"] as? [[String: Any]], !rows.isEmpty else { return false }
         let curURL = o["current"] as? String ?? ""
         var pick = 0
-        for (i, r) in rows.enumerated() {
+        let sp = spaces[0]
+        for r in rows {
             guard let us = r["url"] as? String, let u = URL(string: us) else { continue }
-            let t = Tab(config: config)
-            t.web.navigationDelegate = self; t.web.autoresizingMask = [.width, .height]
-            t.title = r["title"] as? String ?? us; t.shown = us; t.pinned = r["pinned"] as? Bool ?? false; t.pending = u
+            let t = makeTab(space: sp.id)
+            t.title = r["title"] as? String ?? us; t.shown = us; t.pending = u
+            t.pinned = r["pinned"] as? Bool ?? false
+            if t.pinned { t.pinnedURL = u }
+            loadCachedFavicon(t)
             tabs.append(t)
             if us == curURL { pick = tabs.count - 1 }
-            _ = i
         }
         if tabs.isEmpty { return false }
-        table.reloadData(); show(pick)
+        curSpace = sp; show(pick)
         return true
     }
-    @objc func togglePin() {
-        let t = tab; t.pinned.toggle()
-        tabs = tabs.filter { $0.pinned } + tabs.filter { !$0.pinned }
-        cur = tabs.firstIndex { $0 === t } ?? 0
-        table.reloadData(); show(cur); save()
+    func restoreV2(_ o: [String: Any]) -> Bool {
+        guard let sps = o["spaces"] as? [[String: Any]], !sps.isEmpty, let trows = o["tabs"] as? [[String: Any]] else { return false }
+        var rowByID: [String: [String: Any]] = [:]
+        for r in trows { if let i = r["id"] as? String { rowByID[i] = r } }
+        var built = Set<String>()
+        spaces = []; folders = []
+        func build(_ id: String, _ s: Space, pinned: Bool, folder: Folder?) {
+            guard !built.contains(id), let r = rowByID[id], let us = r["url"] as? String, let u = URL(string: us) else { return }
+            built.insert(id)
+            let t = makeTab(space: s.id)
+            if let uid = UUID(uuidString: id) { t.id = uid }
+            t.title = r["title"] as? String ?? us; t.shown = us; t.pending = u
+            t.pinned = pinned; t.folder = folder?.id
+            if pinned { t.pinnedURL = (r["pinnedURL"] as? String).flatMap { URL(string: $0) } ?? u }
+            loadCachedFavicon(t)
+            tabs.append(t)
+        }
+        for s in sps {
+            let sc = Space(id: (s["id"] as? String).flatMap { UUID(uuidString: $0) } ?? UUID(), name: s["name"] as? String ?? "Space", colorName: s["color"] as? String ?? "brown")
+            sc.selected = (s["selected"] as? String).flatMap { UUID(uuidString: $0) }
+            spaces.append(sc)
+            for id in s["pins"] as? [String] ?? [] { build(id, sc, pinned: true, folder: nil) }
+            for f in s["folders"] as? [[String: Any]] ?? [] {
+                let fo = Folder(id: (f["id"] as? String).flatMap { UUID(uuidString: $0) } ?? UUID(), name: f["name"] as? String ?? "Folder",
+                                expanded: f["expanded"] as? Bool ?? false, space: sc.id)
+                folders.append(fo)
+                for id in f["tabs"] as? [String] ?? [] { build(id, sc, pinned: false, folder: fo) }
+            }
+            for id in s["today"] as? [String] ?? [] { build(id, sc, pinned: false, folder: nil) }
+        }
+        for r in trows { if let id = r["id"] as? String { build(id, spaces[0], pinned: false, folder: nil) } }
+        if tabs.isEmpty { spaces = [Space(name: "Personal")]; curSpace = spaces[0]; return false }
+        curSpace = spaces.first { $0.id.uuidString == (o["currentSpace"] as? String) } ?? spaces[0]
+        tint.set(curSpace.color.color, animated: false)
+        if let k = tabs.firstIndex(where: { $0.space == curSpace.id && $0.id == curSpace.selected }) ?? tabs.firstIndex(where: { $0.space == curSpace.id }) { show(k) }
+        else { addTab(url: home) }
+        return true
+    }
+    @objc func togglePin() { pin(tab) }
+    func pin(_ t: Tab) {
+        t.pinned.toggle()
+        if t.pinned { t.pinnedURL = URL(string: tabURL(t)); t.folder = nil } else { t.pinnedURL = nil }
+        reloadSidebar(); save()
         setStatus(t.pinned ? "pinned" : "unpinned")
     }
     func setStatus(_ t: String) { status.stringValue = t; window.title = t }
 
     func buildMenu() {
-        func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = (k.isEmpty || a == #selector(NSApplication.terminate(_:)) || ["cut:", "copy:", "paste:", "selectAll:"].contains(NSStringFromSelector(a))) ? nil : self }
+        func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String, _ mask: NSEvent.ModifierFlags? = nil, tag: Int = 0) {
+            let i = m.addItem(withTitle: t, action: a, keyEquivalent: k)
+            i.target = (k.isEmpty || a == #selector(NSApplication.terminate(_:)) || ["cut:", "copy:", "paste:", "selectAll:"].contains(NSStringFromSelector(a))) ? nil : self
+            if let mk = mask { i.keyEquivalentModifierMask = mk }
+            i.tag = tag
+        }
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem); let app = NSMenu(); appItem.submenu = app
         item(app, "Quit", #selector(NSApplication.terminate(_:)), "q")
@@ -231,6 +365,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "New Tab", #selector(newTab), "t")
         item(tm, "Close Tab", #selector(closeTab), "w")
         item(tm, "Pin / Unpin Tab", #selector(togglePin), "d")
+        item(tm, "New Folder", #selector(newFolderCmd), "n", [.command, .shift])
         item(tm, "Focus Command Bar", #selector(focusBar), "l")
         item(tm, "Back", #selector(goBack), "[")
         item(tm, "Forward", #selector(goForward), "]")
@@ -238,7 +373,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Toggle Auto (Bun reader) / WebKit only", #selector(toggleEngine), "e")
         item(tm, "Show Stats", #selector(showStats), "y")
         item(tm, "Toggle Tracker Blocking", #selector(toggleBlocking), "b")
+        item(tm, "Toggle Sidebar", #selector(toggleSidebar), "s")
         item(tm, "Next Tab", #selector(nextTab), "}")
+        item(tm, "Previous Tab", #selector(prevTab), "{")
+        let spItem = NSMenuItem(title: "Space", action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: "Space"); spItem.submenu = sm
+        item(sm, "New Space", #selector(newSpace), "n", [.command, .option])
+        item(sm, "Next Space", #selector(nextSpace), "\t", [.control])
+        for n in 1...9 { item(sm, "Space \(n)", #selector(goSpace(_:)), String(n), [.control], tag: n - 1) }
+        for n in 1...9 { item(tm, "Go to Tab \(n)", #selector(goTab(_:)), String(n), [.command], tag: n - 1) }
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: "Edit"); editItem.submenu = em
         item(em, "Cut", Selector(("cut:")), "x"); item(em, "Copy", Selector(("copy:")), "c")
         item(em, "Paste", Selector(("paste:")), "v"); item(em, "Select All", Selector(("selectAll:")), "a")
@@ -246,65 +388,260 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: tabs
+    var visible: [Tab] { tabs.filter { $0.space == curSpace.id } }
+    func idx(_ id: UUID?) -> Int? { guard let id = id else { return nil }; return tabs.firstIndex { $0.id == id } }
+    func orderedVisible() -> [Tab] {
+        let v = visible
+        let fl = folders.filter { $0.space == curSpace.id }.flatMap { f in v.filter { !$0.pinned && $0.folder == f.id } }
+        return v.filter { $0.pinned } + fl + v.filter { !$0.pinned && $0.folder == nil }
+    }
     func addTab(url: URL?) {
-        let t = Tab(config: config)
-        t.web.navigationDelegate = self
-        t.web.autoresizingMask = [.width, .height]
+        let t = makeTab(space: curSpace.id)
         tabs.append(t); cur = tabs.count - 1
-        table.reloadData(); show(cur)
+        show(cur)
         if let u = url { load(u) } else { focusBar() }
     }
     func show(_ i: Int) {
+        guard tabs.indices.contains(i) else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         cur = i
+        if tab.space != curSpace.id, let s = spaces.first(where: { $0.id == tab.space }) { curSpace = s; tint.set(s.color.color, animated: true) }
+        curSpace.selected = tab.id
         tab.web.frame = container.bounds
         container.addSubview(tab.web)
         bar.stringValue = tab.shown
-        table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+        reloadSidebar()
         window.title = tab.title
         if let u = tab.pending { tab.pending = nil; load(u) }
         save()
     }
     @objc func newTab() { addTab(url: nil); bar.stringValue = "" }
-    @objc func closeTab() {
-        if tab.pinned { setStatus("pinned tab: unpin first (⌘D)"); return }
-        close(at: cur)
+    @objc func closeTab() { closeOrReset(tab) }
+    func closeOrReset(_ t: Tab) {
+        if t.pinned {
+            guard let p = t.pinnedURL, tabURL(t) != p.absoluteString else { return }
+            if t === tab { load(p) } else { t.pending = p; t.shown = p.absoluteString }
+            setStatus("pin reset"); return
+        }
+        if let i = idx(t.id) { close(at: i) }
     }
     func close(at i: Int) {
         guard i >= 0 && i < tabs.count, !tabs[i].pinned else { return }
-        if tabs.count == 1 { tabs[0].web.load(URLRequest(url: home)); return }
+        let t = tabs[i]
+        if visible.count == 1 { t.web.load(URLRequest(url: home)); return }
+        let order = orderedVisible(), pos = order.firstIndex { $0 === t } ?? 0
+        let was = tab
         tabs.remove(at: i)
-        if i < cur { cur -= 1 }
-        cur = min(cur, tabs.count - 1)
-        table.reloadData(); show(cur)
+        if t === was {
+            let rest = order.filter { $0 !== t }
+            if let n = idx(rest[min(pos, rest.count - 1)].id) { show(n) }
+        } else { cur = tabs.firstIndex { $0 === was } ?? 0; reloadSidebar(); save() }
     }
-    @objc func nextTab() { show((cur + 1) % tabs.count) }
-    func numberOfRows(in t: NSTableView) -> Int { tabs.count }
+    @objc func nextTab() { step(1) }
+    @objc func prevTab() { step(-1) }
+    func step(_ d: Int) {
+        let o = orderedVisible(); guard !o.isEmpty else { return }
+        let p = o.firstIndex { $0 === tab } ?? 0
+        if let i = idx(o[(p + d + o.count) % o.count].id) { show(i) }
+    }
+    @objc func goTab(_ s: NSMenuItem) { let o = orderedVisible(); if o.indices.contains(s.tag), let i = idx(o[s.tag].id) { show(i) } }
+
+    // MARK: sidebar rendering
+    func rebuildRows() {
+        rows = []
+        let v = visible.filter { !$0.pinned }
+        for f in folders where f.space == curSpace.id {
+            rows.append(.folder(f))
+            if f.expanded { for t in v where t.folder == f.id { rows.append(.tab(t, true)) } }
+        }
+        rows.append(.newTab)
+        for t in v where t.folder == nil || !folders.contains(where: { $0.id == t.folder }) { rows.append(.tab(t, false)) }
+    }
+    func reloadSidebar() {
+        guard tabs.indices.contains(cur), curSpace != nil else { return }
+        rebuildRows(); table.reloadData()
+        let me = tabs[cur]
+        if let r = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false }) { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
+        else { table.deselectAll(nil) }
+        let pins = visible.filter { $0.pinned }
+        gridH.constant = SB.gridHeight(pins.count)
+        sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
+        grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) })
+        spaceBtn.attributedTitle = NSAttributedString(string: curSpace.name, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)])
+        dots.count = min(spaces.count, 8); dots.active = spaces.firstIndex { $0 === curSpace } ?? 0
+    }
+    func numberOfRows(in t: NSTableView) -> Int { rows.count }
     func tableView(_ t: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PillRow() }
+    func tableView(_ t: NSTableView, heightOfRow row: Int) -> CGFloat { if case .newTab = rows[row] { return SB.rowH + 9 }; return SB.rowH }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
-        guard row >= 0 && row < tabs.count else { return nil }
-        let cell = NSView()
-        let l = NSTextField(labelWithString: (tabs[row].pinned ? "📌 " : "") + tabs[row].title)
-        l.font = .systemFont(ofSize: 13, weight: .medium); l.lineBreakMode = .byTruncatingTail
-        l.translatesAutoresizingMaskIntoConstraints = false
-        let x = NSButton(title: "×", target: self, action: #selector(closeRow(_:)))
-        x.isHidden = tabs[row].pinned; x.isBordered = false; x.tag = row; x.contentTintColor = .tertiaryLabelColor; x.font = .systemFont(ofSize: 15)
-        x.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(l); cell.addSubview(x)
-        NSLayoutConstraint.activate([
-            l.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 16),
-            l.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            l.trailingAnchor.constraint(equalTo: x.leadingAnchor, constant: -4),
-            x.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
-            x.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            x.widthAnchor.constraint(equalToConstant: 20),
-        ])
-        return cell
+        guard rows.indices.contains(row), tabs.indices.contains(cur) else { return nil }
+        var isCur = false
+        if case .tab(let tb, _) = rows[row] { isCur = tb === tabs[cur] }
+        return RowCell(app: self, row: rows[row], current: isCur)
     }
-    @objc func closeRow(_ b: NSButton) { close(at: b.tag) }
-    func tableViewSelectionDidChange(_ n: Notification) {
-        let r = table.selectedRow
-        if r >= 0 && r != cur && r < tabs.count { show(r) }
+    func tableView(_ t: NSTableView, shouldSelectRow row: Int) -> Bool {
+        guard rows.indices.contains(row) else { return false }
+        switch rows[row] {
+        case .tab(let tb, _): DispatchQueue.main.async { if let i = self.idx(tb.id) { self.show(i) } }
+        case .folder(let f): DispatchQueue.main.async { f.expanded.toggle(); self.reloadSidebar(); self.save() }
+        case .newTab: DispatchQueue.main.async { self.newTab() }
+        }
+        return false
+    }
+    @objc func closeRow(_ b: TabButton) { if let i = idx(b.tabID) { close(at: i) } }
+    @objc func rowDouble() {
+        let r = table.clickedRow
+        if rows.indices.contains(r), case .folder(let f) = rows[r] { renameFolder(f) }
+    }
+
+    // MARK: menus for rows and tiles
+    final class Ref: NSObject { let tab: UUID; let folder: UUID?; init(_ t: UUID, _ f: UUID?) { tab = t; folder = f } }
+    func tabMenu(_ t: Tab) -> NSMenu {
+        let m = NSMenu()
+        func add(_ title: String, _ sel: Selector, to menu: NSMenu = m, _ obj: Any? = nil) {
+            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: ""); i.target = self; i.representedObject = obj ?? t.id
+        }
+        add(t.pinned ? "Unpin" : "Pin", #selector(menuPin(_:)))
+        if !t.pinned {
+            let mv = NSMenuItem(title: "Move to Folder", action: nil, keyEquivalent: ""); let sub = NSMenu()
+            for f in folders where f.space == t.space { add(f.name, #selector(menuMove(_:)), to: sub, Ref(t.id, f.id)) }
+            add("Today (no folder)", #selector(menuMove(_:)), to: sub, Ref(t.id, nil))
+            mv.submenu = sub; m.addItem(mv)
+            add("New Folder with Tab", #selector(menuNewFolder(_:)))
+        }
+        m.addItem(.separator())
+        add("Copy URL", #selector(menuCopy(_:)))
+        add("Duplicate", #selector(menuDup(_:)))
+        add(t.pinned ? "Reset Pin" : "Close", #selector(menuClose(_:)))
+        add("Close Others in Space", #selector(menuCloseOthers(_:)))
+        return m
+    }
+    func tabFrom(_ s: NSMenuItem) -> Tab? { tabs.first { $0.id == (s.representedObject as? UUID) } }
+    @objc func menuPin(_ s: NSMenuItem) { if let t = tabFrom(s) { pin(t) } }
+    @objc func menuCopy(_ s: NSMenuItem) { if let t = tabFrom(s) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(tabURL(t), forType: .string) } }
+    @objc func menuDup(_ s: NSMenuItem) {
+        guard let t = tabFrom(s) else { return }
+        let sp = curSpace; addTab(url: URL(string: tabURL(t)) ?? home); _ = sp
+    }
+    @objc func menuClose(_ s: NSMenuItem) { if let t = tabFrom(s) { closeOrReset(t) } }
+    @objc func menuCloseOthers(_ s: NSMenuItem) {
+        guard let keep = tabFrom(s) else { return }
+        let was = tab
+        tabs.removeAll { $0.space == keep.space && !$0.pinned && $0 !== keep }
+        let target = tabs.contains { $0 === was } ? was : keep
+        if let i = idx(target.id) { show(i) }
+    }
+    @objc func menuMove(_ s: NSMenuItem) {
+        guard let r = s.representedObject as? Ref, let t = tabs.first(where: { $0.id == r.tab }) else { return }
+        t.pinned = false; t.pinnedURL = nil; t.folder = r.folder
+        if let f = folders.first(where: { $0.id == r.folder }) { f.expanded = true }
+        reloadSidebar(); save()
+    }
+    @objc func menuNewFolder(_ s: NSMenuItem) { newFolder(with: tabFrom(s)) }
+    @objc func newFolderCmd() { newFolder(with: tab) }
+    func newFolder(with t: Tab?) {
+        let f = Folder(name: "New Folder", expanded: true, space: curSpace.id)
+        folders.append(f)
+        if let t = t, !t.pinned { t.folder = f.id }
+        reloadSidebar(); save()
+    }
+    func renameFolder(_ f: Folder) { if let n = prompt("Rename folder", f.name), !n.isEmpty { f.name = n; reloadSidebar(); save() } }
+    @objc func menuRenameFolder(_ s: NSMenuItem) { if let f = folders.first(where: { $0.id == (s.representedObject as? UUID) }) { renameFolder(f) } }
+    @objc func menuDeleteFolder(_ s: NSMenuItem) {
+        guard let f = folders.first(where: { $0.id == (s.representedObject as? UUID) }) else { return }
+        let was = tab
+        let moved = tabs.filter { $0.folder == f.id }
+        moved.forEach { $0.folder = nil }
+        folders.removeAll { $0 === f }
+        tabs = moved + tabs.filter { t in !moved.contains { $0 === t } }   // fall to the top of today
+        cur = tabs.firstIndex { $0 === was } ?? 0
+        reloadSidebar(); save()
+    }
+    func prompt(_ title: String, _ initial: String) -> String? {
+        let a = NSAlert(); a.messageText = title
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); f.stringValue = initial
+        a.accessoryView = f; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+        a.window.initialFirstResponder = f
+        return a.runModal() == .alertFirstButtonReturn ? f.stringValue.trimmingCharacters(in: .whitespaces) : nil
+    }
+
+    // MARK: spaces
+    func switchSpace(_ i: Int) {
+        guard spaces.indices.contains(i), spaces[i] !== curSpace else { return }
+        curSpace = spaces[i]; tint.set(curSpace.color.color, animated: true)
+        if let t = tabs.first(where: { $0.space == curSpace.id && $0.id == curSpace.selected }) ?? tabs.first(where: { $0.space == curSpace.id }), let k = idx(t.id) { show(k) }
+        else { addTab(url: home) }
+    }
+    @objc func goSpace(_ s: NSMenuItem) { switchSpace(s.tag) }
+    @objc func nextSpace() { if let p = spaces.firstIndex(where: { $0 === curSpace }) { switchSpace((p + 1) % spaces.count) } }
+    @objc func newSpace() {
+        guard spaces.count < 8, let n = prompt("New space", "Space \(spaces.count + 1)"), !n.isEmpty else { return }
+        spaces.append(Space(name: n, colorName: SpaceColor.palette[spaces.count % SpaceColor.palette.count].name))
+        switchSpace(spaces.count - 1)
+    }
+    @objc func renameSpace() { if let n = prompt("Rename space", curSpace.name), !n.isEmpty { curSpace.name = n; reloadSidebar(); save() } }
+    @objc func deleteSpace() {
+        guard spaces.count > 1, let p = spaces.firstIndex(where: { $0 === curSpace }) else { return }
+        let gone = curSpace!
+        tabs.removeAll { $0.space == gone.id }; folders.removeAll { $0.space == gone.id }
+        spaces.remove(at: p); curSpace = spaces[max(0, p - 1)]
+        tint.set(curSpace.color.color, animated: true)
+        if let k = tabs.firstIndex(where: { $0.space == curSpace.id }) { show(k) } else { addTab(url: home) }
+    }
+    @objc func setSpaceColor(_ s: NSMenuItem) {
+        guard let n = s.representedObject as? String else { return }
+        curSpace.colorName = n; tint.set(curSpace.color.color, animated: true); save()
+    }
+    @objc func spaceMenu(_ b: NSButton) {
+        let m = NSMenu()
+        func add(_ t: String, _ a: Selector, to: NSMenu = m) -> NSMenuItem { let i = to.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; return i }
+        _ = add("New Space", #selector(newSpace)); _ = add("Rename Space", #selector(renameSpace))
+        let ci = NSMenuItem(title: "Change Colour", action: nil, keyEquivalent: ""); let cm = NSMenu()
+        for c in SpaceColor.palette { let i = add(c.name.capitalized, #selector(setSpaceColor(_:)), to: cm); i.representedObject = c.name; i.state = c.name == curSpace.colorName ? .on : .off }
+        ci.submenu = cm; m.addItem(ci)
+        _ = add("New Folder", #selector(newFolderCmd))
+        m.addItem(.separator())
+        let d = add("Delete Space", #selector(deleteSpace)); d.isEnabled = spaces.count > 1
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height), in: b)
+    }
+    var sideShown = true
+    @objc func toggleSidebar() {
+        sideShown.toggle()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.2; self.sideW.animator().constant = self.sideShown ? SB.width : 0 }
+    }
+
+    // MARK: favicons (cached in memory and ~/Library/Application Support/browser/favicons/<host>.png)
+    var faviconDir: URL { statsURL.deletingLastPathComponent().appendingPathComponent("favicons") }
+    var faviconCache: [String: NSImage] = [:]
+    func safeHost(_ h: String) -> String { String(h.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }) }
+    func loadCachedFavicon(_ t: Tab) {
+        guard let h = URL(string: tabURL(t))?.host else { return }
+        let k = safeHost(h)
+        if let i = faviconCache[k] ?? NSImage(contentsOf: faviconDir.appendingPathComponent(k + ".png")) { faviconCache[k] = i; t.favicon = i; t.faviconHost = k }
+    }
+    func fetchFavicon(_ t: Tab) {
+        guard let u = URL(string: t.shown), u.scheme?.hasPrefix("http") == true, let h = u.host else { return }
+        let k = safeHost(h)
+        if t.faviconHost == k { return }
+        t.faviconHost = k
+        if let i = faviconCache[k] { t.favicon = i; reloadSidebar(); return }
+        t.web.evaluateJavaScript("(document.querySelector('link[rel~=icon]')||{}).href||''") { [weak self, weak t] r, _ in
+            guard let self = self, let t = t else { return }
+            var icon = URL(string: "\(u.scheme!)://\(h)/favicon.ico")!
+            if let s = r as? String, let x = URL(string: s), x.scheme?.hasPrefix("http") == true, x.host != "127.0.0.1" { icon = x }
+            URLSession.shared.dataTask(with: icon) { data, _, _ in
+                guard let data = data, let img = NSImage(data: data), img.size.width > 0 else { return }
+                DispatchQueue.main.async {
+                    self.faviconCache[k] = img; t.favicon = img
+                    try? FileManager.default.createDirectory(at: self.faviconDir, withIntermediateDirectories: true)
+                    if let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: self.faviconDir.appendingPathComponent(k + ".png"))
+                    }
+                    self.reloadSidebar()
+                }
+            }.resume()
+        }
     }
 
     // MARK: navigation
@@ -365,8 +702,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let ms = Int(Date().timeIntervalSince(t.t0) * 1000)
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
-        table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
-        save()
+        reloadSidebar(); save(); fetchFavicon(t)
         if t === tab { setStatus("[\(bunMode ? (t.fellBack ? "bun→webkit" : "bun") : "webkit")] \(ms) ms · \(t.title)") }
         if !t.shown.isEmpty && t.shown != "about:blank" { record(t, ms: ms, error: nil) }
     }
@@ -414,7 +750,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         var h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>Browser stats (local only)</h2><table cellpadding=6><tr><th>engine<th>loads<th>avg ms<th>errors"
         for (e, v) in g.sorted(by: { $0.key < $1.key }) { h += "<tr><td>\(e)<td>\(v.n)<td>\(v.ms / max(v.n, 1))<td>\(v.err)" }
         h += "</table><h3>Last 30</h3><pre>" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>File: \(statsURL.path)</p>"
-        tab.title = "Stats"; table.reloadData()
+        tab.title = "Stats"; reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }
 
@@ -440,7 +776,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         config.websiteDataStore = WKWebsiteDataStore.nonPersistent()   // cold cache every load
         applyBlocking()
         let old = tabs; addTab(url: nil)
-        old.forEach { $0.web.removeFromSuperview() }; tabs = [tab]; cur = 0; table.reloadData()
+        old.forEach { $0.web.removeFromSuperview() }; tabs = [tab]; cur = 0; reloadSidebar()
         load(URL(string: u)!)
         let w = DispatchWorkItem { [weak self] in if let t = self?.tabs.first { self?.benchDone(t, ms: 20000, err: "timeout") } }
         benchWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: w)
@@ -470,12 +806,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.terminate(nil)
     }
 
-    func applicationWillTerminate(_ n: Notification) { engine?.terminate() }
+    func applicationWillTerminate(_ n: Notification) { saveNow(); engine?.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
-let app = NSApplication.shared
-let delegate = App()
-app.delegate = delegate
-app.setActivationPolicy(.regular)
-app.run()
+

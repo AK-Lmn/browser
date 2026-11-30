@@ -1,0 +1,291 @@
+import Cocoa
+
+// Sidebar building blocks: constants, spaces, folders, pin tiles, rows, space dots.
+
+enum SB {
+    static let width: CGFloat = 256
+    static let gutter: CGFloat = 8
+    static let gridCols = 5
+    static let gridGap: CGFloat = 6
+    static let tileH: CGFloat = 40
+    static let tileRadius: CGFloat = 10
+    static let rowH: CGFloat = 38
+    static let rowRadius: CGFloat = 10
+    static let iconSize: CGFloat = 16
+    static let pinIconSize: CGFloat = 18
+    static let footerH: CGFloat = 36
+    static let dot: CGFloat = 6
+    static let dotPitch: CGFloat = 12
+    static func tileW(width: CGFloat = SB.width) -> CGFloat {
+        (width - 2 * gutter - CGFloat(gridCols - 1) * gridGap) / CGFloat(gridCols)
+    }
+    static func gridHeight(_ n: Int) -> CGFloat {
+        if n == 0 { return 0 }
+        let rows = (n + gridCols - 1) / gridCols
+        return CGFloat(rows) * tileH + CGFloat(rows - 1) * gridGap
+    }
+}
+
+extension NSColor {
+    convenience init(hex: String) {
+        var s = hex; if s.hasPrefix("#") { s.removeFirst() }
+        let v = UInt32(s, radix: 16) ?? 0
+        self.init(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+    }
+}
+
+struct SpaceColor {
+    var name: String, dark: String, light: String
+    var color: NSColor {
+        let d = NSColor(hex: dark), l = NSColor(hex: light)
+        return NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? d : l }
+    }
+    static let palette: [SpaceColor] = [
+        SpaceColor(name: "brown", dark: "#382F20", light: "#EADFC8"),
+        SpaceColor(name: "blue", dark: "#1E2A3F", light: "#D3E0F7"),
+        SpaceColor(name: "green", dark: "#1F3326", light: "#D2EBD9"),
+        SpaceColor(name: "purple", dark: "#302443", light: "#E3D8F5"),
+        SpaceColor(name: "red", dark: "#402324", light: "#F6D8D8"),
+        SpaceColor(name: "grey", dark: "#26262A", light: "#E4E4E8"),
+        SpaceColor(name: "teal", dark: "#17333A", light: "#CDEBEF"),
+        SpaceColor(name: "pink", dark: "#402335", light: "#F6D6E6"),
+    ]
+    static func named(_ n: String?) -> SpaceColor { palette.first { $0.name == n } ?? palette[0] }
+}
+
+final class Folder {
+    let id: UUID
+    var name: String
+    var expanded: Bool
+    var space: UUID
+    init(id: UUID = UUID(), name: String, expanded: Bool = false, space: UUID) { self.id = id; self.name = name; self.expanded = expanded; self.space = space }
+}
+
+final class Space {
+    let id: UUID
+    var name: String
+    var colorName: String
+    var selected: UUID?
+    init(id: UUID = UUID(), name: String, colorName: String = "brown") { self.id = id; self.name = name; self.colorName = colorName }
+    var color: SpaceColor { SpaceColor.named(colorName) }
+}
+
+enum Row { case folder(Folder), tab(Tab, Bool), newTab }   // Bool = indented (inside a folder)
+
+// MARK: tint layer under all content, over the vibrancy
+final class TintView: NSView {
+    var tint: NSColor = SpaceColor.palette[0].color
+    override var wantsUpdateLayer: Bool { true }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    override func updateLayer() { applyTint() }
+    func applyTint() { effectiveAppearance.performAsCurrentDrawingAppearance { self.layer?.backgroundColor = self.tint.withAlphaComponent(0.55).cgColor } }
+    func set(_ c: NSColor, animated: Bool) {
+        if animated { let t = CATransition(); t.duration = 0.25; t.type = .fade; layer?.add(t, forKey: "tint") }
+        tint = c; applyTint()
+    }
+}
+
+// MARK: pinned grid
+final class PinTile: NSView {
+    let tabID: UUID
+    let favicon: NSImage?
+    let letter: String
+    var selected = false
+    var hover = false { didSet { needsDisplay = true } }
+    var pressed = false { didSet { needsDisplay = true } }
+    var onClick: (() -> Void)?
+    init(tab: Tab, selected: Bool) {
+        tabID = tab.id; favicon = tab.favicon; self.selected = selected
+        let host = URL(string: tab.pinnedURL?.absoluteString ?? tab.shown)?.host ?? tab.title
+        letter = String((host.replacingOccurrences(of: "www.", with: "").first ?? "?")).uppercased()
+        super.init(frame: .zero)
+        setAccessibilityRole(.button); setAccessibilityLabel(tab.title)
+        toolTip = tab.title
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with e: NSEvent) { hover = true }
+    override func mouseExited(with e: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with e: NSEvent) { pressed = true }
+    override func mouseUp(with e: NSEvent) {
+        let inside = bounds.contains(convert(e.locationInWindow, from: nil))
+        pressed = false
+        if inside { onClick?() }
+    }
+    override func draw(_ r: NSRect) {
+        let a: CGFloat = pressed ? 0.24 : selected ? 0.20 : hover ? 0.14 : 0.10
+        let path = NSBezierPath(roundedRect: bounds, xRadius: SB.tileRadius, yRadius: SB.tileRadius)
+        NSColor.labelColor.withAlphaComponent(a).setFill(); path.fill()
+        if selected {
+            let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: SB.tileRadius, yRadius: SB.tileRadius)
+            p.lineWidth = 1; NSColor.labelColor.withAlphaComponent(0.12).setStroke(); p.stroke()
+        }
+        let s = SB.pinIconSize
+        let ir = NSRect(x: (bounds.width - s) / 2, y: (bounds.height - s) / 2, width: s, height: s)
+        if let f = favicon { f.draw(in: ir, from: .zero, operation: .sourceOver, fraction: 1) }
+        else {
+            NSColor.labelColor.withAlphaComponent(0.18).setFill(); NSBezierPath(ovalIn: ir).fill()
+            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor]
+            let sz = (letter as NSString).size(withAttributes: attrs)
+            (letter as NSString).draw(at: NSPoint(x: ir.midX - sz.width / 2, y: ir.midY - sz.height / 2), withAttributes: attrs)
+        }
+    }
+}
+
+final class PinGridView: NSView {
+    override var isFlipped: Bool { true }
+    func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: (Tab) -> NSMenu) {
+        subviews.forEach { $0.removeFromSuperview() }
+        let w = SB.tileW(width: bounds.width > 0 ? bounds.width : SB.width)
+        for (i, (t, sel)) in items.enumerated() {
+            let tile = PinTile(tab: t, selected: sel)
+            tile.onClick = { onClick(t) }
+            tile.menu = menu(t)
+            let col = CGFloat(i % SB.gridCols), row = CGFloat(i / SB.gridCols)
+            tile.frame = NSRect(x: SB.gutter + col * (w + SB.gridGap), y: row * (SB.tileH + SB.gridGap), width: w, height: SB.tileH)
+            addSubview(tile)
+        }
+    }
+}
+
+// MARK: list rows
+final class TabButton: NSButton { var tabID: UUID? }
+
+final class RowCell: NSView {
+    override var isFlipped: Bool { true }
+    var hover = false { didSet { needsDisplay = true; closeBtn?.isHidden = !(hover || isCurrent) } }
+    var isCurrent = false
+    var divider = false
+    var closeBtn: TabButton?
+    var clickAction: (() -> Void)?
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with e: NSEvent) { hover = true }
+    override func mouseExited(with e: NSEvent) { hover = false }
+    override func draw(_ r: NSRect) {
+        if divider {
+            NSColor.separatorColor.setFill()
+            NSRect(x: 9, y: 4, width: bounds.width - 18, height: 1).fill()
+        }
+        if hover && !isCurrent {
+            let top = divider ? bounds.height - SB.rowH : 0
+            NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 8, y: top + 2, width: bounds.width - 16, height: SB.rowH - 4), xRadius: SB.rowRadius, yRadius: SB.rowRadius).fill()
+        }
+    }
+
+    static func icon(_ t: Tab) -> NSImageView {
+        let v = NSImageView(); v.translatesAutoresizingMaskIntoConstraints = false
+        v.wantsLayer = true; v.layer?.cornerRadius = 4; v.layer?.masksToBounds = true
+        if let f = t.favicon { v.image = f } else { v.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor }
+        return v
+    }
+    static func symbol(_ name: String, _ size: CGFloat, _ w: NSFont.Weight, _ tint: NSColor) -> NSImageView {
+        let v = NSImageView(); v.translatesAutoresizingMaskIntoConstraints = false
+        v.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: w))
+        v.contentTintColor = tint
+        return v
+    }
+
+    init(app: App, row: Row, current: Bool) {
+        super.init(frame: .zero)
+        isCurrent = current
+        func label(_ s: String, _ w: NSFont.Weight, _ c: NSColor) -> NSTextField {
+            let l = NSTextField(labelWithString: s); l.font = .systemFont(ofSize: 13, weight: w); l.textColor = c
+            l.lineBreakMode = .byTruncatingTail; l.translatesAutoresizingMaskIntoConstraints = false; return l
+        }
+        let mid = bottomAnchor
+        switch row {
+        case .newTab:
+            divider = true
+            let p = RowCell.symbol("plus", 15, .light, .tertiaryLabelColor)
+            let l = label("New Tab", .regular, .secondaryLabelColor)
+            addSubview(p); addSubview(l)
+            NSLayoutConstraint.activate([
+                p.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), p.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2), p.widthAnchor.constraint(equalToConstant: 16),
+                l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 40), l.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2),
+            ])
+            setAccessibilityLabel("New Tab")
+        case .folder(let f):
+            let g = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
+            g.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor)
+            let l = label(f.name, .semibold, .labelColor)
+            l.setContentHuggingPriority(.required, for: .horizontal)
+            let ch = RowCell.symbol(f.expanded ? "chevron.down" : "chevron.right", 11, .semibold, .tertiaryLabelColor)
+            addSubview(g); addSubview(l); addSubview(ch)
+            NSLayoutConstraint.activate([
+                g.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), g.centerYAnchor.constraint(equalTo: centerYAnchor), g.widthAnchor.constraint(equalToConstant: 18),
+                l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 40), l.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ch.leadingAnchor.constraint(equalTo: l.trailingAnchor, constant: 6), ch.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ch.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            ])
+            let m = NSMenu()
+            let r = m.addItem(withTitle: "Rename Folder", action: #selector(App.menuRenameFolder(_:)), keyEquivalent: ""); r.target = app; r.representedObject = f.id
+            let d = m.addItem(withTitle: "Delete Folder", action: #selector(App.menuDeleteFolder(_:)), keyEquivalent: ""); d.target = app; d.representedObject = f.id
+            menu = m
+            setAccessibilityLabel(f.name)
+        case .tab(let t, let indent):
+            let x0: CGFloat = indent ? 32 : 16
+            let ic = RowCell.icon(t)
+            let l = label(t.title, .regular, current ? .labelColor : NSColor.labelColor.withAlphaComponent(0.85))
+            let x = TabButton(title: "", target: app, action: #selector(App.closeRow(_:)))
+            x.tabID = t.id; x.isBordered = false; x.contentTintColor = .tertiaryLabelColor
+            x.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+            x.imagePosition = .imageOnly; x.translatesAutoresizingMaskIntoConstraints = false
+            x.isHidden = !current; closeBtn = x
+            addSubview(ic); addSubview(l); addSubview(x)
+            NSLayoutConstraint.activate([
+                ic.leadingAnchor.constraint(equalTo: leadingAnchor, constant: x0), ic.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ic.widthAnchor.constraint(equalToConstant: SB.iconSize), ic.heightAnchor.constraint(equalToConstant: SB.iconSize),
+                l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: x0 + 24), l.centerYAnchor.constraint(equalTo: centerYAnchor),
+                l.trailingAnchor.constraint(equalTo: x.leadingAnchor, constant: -4),
+                x.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), x.centerYAnchor.constraint(equalTo: centerYAnchor),
+                x.widthAnchor.constraint(equalToConstant: 18), x.heightAnchor.constraint(equalToConstant: 18),
+            ])
+            menu = app.tabMenu(t)
+            setAccessibilityLabel(t.title)
+        }
+        setAccessibilityRole(.button)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+// MARK: footer: library button, space dots, space menu
+final class SpaceDotsView: NSView {
+    var count = 1 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var active = 0 { didSet { needsDisplay = true } }
+    var hoverIdx = -1 { didSet { needsDisplay = true } }
+    var onSelect: ((Int) -> Void)?
+    override var intrinsicContentSize: NSSize { NSSize(width: CGFloat(max(count - 1, 0)) * SB.dotPitch + 16, height: 16) }
+    func slot(_ i: Int) -> NSRect {
+        let total = CGFloat(count - 1) * SB.dotPitch + 16
+        let x0 = (bounds.width - total) / 2
+        return NSRect(x: x0 + CGFloat(i) * SB.dotPitch, y: (bounds.height - 16) / 2, width: 16, height: 16)
+    }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    func index(at e: NSEvent) -> Int {
+        let p = convert(e.locationInWindow, from: nil)
+        return (0..<count).first { slot($0).contains(p) } ?? -1
+    }
+    override func mouseMoved(with e: NSEvent) { hoverIdx = index(at: e) }
+    override func mouseExited(with e: NSEvent) { hoverIdx = -1 }
+    override func mouseDown(with e: NSEvent) { let i = index(at: e); if i >= 0 { onSelect?(i) } }
+    override func draw(_ r: NSRect) {
+        for i in 0..<count {
+            let s = slot(i)
+            let a: CGFloat = i == active ? 0.85 : (i == hoverIdx ? 0.45 : 0.25)
+            NSColor.labelColor.withAlphaComponent(a).setFill()
+            NSBezierPath(ovalIn: NSRect(x: s.midX - SB.dot / 2, y: s.midY - SB.dot / 2, width: SB.dot, height: SB.dot)).fill()
+        }
+    }
+}
