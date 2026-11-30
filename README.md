@@ -56,3 +56,7 @@ Debug: `open --env BROWSER_DEMO=<palette|plus|tip|toast|terminal> mac/build/brow
 
 ## Parallel engine (Bun preview + WebKit)
 Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same time, asks the local Bun reader (127.0.0.1:7777, no cookies) for a light preview. The preview shows first, then WebKit crossfades in. stats.jsonl rows have `bun_ms`, `webkit_ms`, `ms` (= WebKit), `shown`. The page URL is fetched twice; Ask URLs, localhost, URLs with token/code/key/reset, and hosts in the `readerSkipHosts` default are never sent to the reader. Cmd+E toggles parallel / WebKit only (next navigation). BENCH=1 keeps the single-engine loader.
+
+## Debug hook
+
+`open --env BROWSER_DEMO=<state> mac/build/browser.app` opens a UI state at launch for screenshots: `palette`, `plus`, `tip`, `toast`, `terminal`, `layouts`, `sidechat`, `tools`, `pins`. Demo launches never write the saved layout or session. The terminal swaps the shell prompt for a plain one (zsh only; set `FLISK_TERM_FANCY_PROMPT=1` or `FLISK_TERM_RAW=1` to keep yours) because powerline glyphs need a patched font that is not shipped.

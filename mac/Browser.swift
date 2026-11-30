@@ -279,7 +279,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
                 for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
                 if let demo = ProcessInfo.processInfo.environment["BROWSER_DEMO"] {   // debug: open a UI state at launch
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                        NSApp.activate(ignoringOtherApps: true); self.window.makeKeyAndOrderFront(nil)   // transient popovers close if the app is not active
                         switch demo {
                         case "palette": self.showPalette()
                         case "plus": self.togglePlus()
@@ -289,6 +290,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "layouts": self.showChooser()
                         case "sidechat": self.applyLayout(.C)
                         case "tools": self.toggleTools()
+                        case "pins":   // pin every tab but the last two, put the second-to-last in a folder
+                            let loose = self.tabs.filter { !$0.pinned }
+                            for t in loose.dropLast(2) { self.pin(t) }
+                            if loose.count >= 2 { self.newFolder(with: loose[loose.count - 2]) }
                         default: break
                         }
                     }
@@ -309,7 +314,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var sessionURL: URL { statsURL.deletingLastPathComponent().appendingPathComponent("session.json") }
     func tabURL(_ t: Tab) -> String { t.pending?.absoluteString ?? t.shown }
     func save() {
-        if benchActive { return }
+        if benchActive || ProcessInfo.processInfo.environment["BROWSER_DEMO"] != nil { return }   // demo launches never touch the saved session
         saveWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.saveNow() }
         saveWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)

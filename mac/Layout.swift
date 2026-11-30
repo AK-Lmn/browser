@@ -46,7 +46,7 @@ extension App {
         guard let root = rootView else { return }
         let was = curLayout, spec = id.spec
         curLayout = id
-        UserDefaults.standard.set(id.rawValue, forKey: App.layoutKey)
+        if ProcessInfo.processInfo.environment["BROWSER_DEMO"] == nil { UserDefaults.standard.set(id.rawValue, forKey: App.layoutKey) }   // demo launches never change the saved layout
         // sidebar + status bar: only the Focus layout hides them, and leaving Focus restores them
         if id == .G && was != .G { sidebarBeforeFocus = sideShown; if sideShown { toggleSidebar() } }
         else if id != .G && was == .G && sidebarBeforeFocus && !sideShown { toggleSidebar() }

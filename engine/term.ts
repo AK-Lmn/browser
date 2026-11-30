@@ -11,6 +11,10 @@ const send = (o: object) => { try { process.stdout.write(JSON.stringify(o) + "\n
 const env: Record<string, string> = {};
 for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(TERM_TOKEN|BENCH|BROWSER_DEMO)$/.test(k)) env[k] = v;
 env.TERM = "xterm-256color"; env.COLORTERM = "truecolor";
+// zsh only: a ZDOTDIR shim loads the user's own rc files, then swaps in a plain prompt (no patched-font glyphs).
+if (/zsh$/.test(process.env.SHELL || "/bin/zsh") && !process.env.FLISK_TERM_RAW) {
+  env.FLISK_ZDOTDIR_ORIG = process.env.ZDOTDIR || homedir(); env.ZDOTDIR = import.meta.dir + "/vendor/zdot";
+}
 
 let cols = 100, rows = 24, proc: any = null, dead = false;
 const ppid0 = process.ppid;
