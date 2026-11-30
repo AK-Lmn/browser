@@ -18,6 +18,33 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var window: NSWindow!
     let web = WKWebView()
     let bar = NSTextField()
+    var bunMode = false
+    var engine: Process?
+    var t0 = Date()
+    var shown = ""   // the real URL when in bun mode
+
+    func startEngine() {
+        let bun = NSHomeDirectory() + "/.bun/bin/bun"
+        let script = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/engine.ts"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bun)
+        p.arguments = [URL(fileURLWithPath: script).standardized.path]
+        try? p.run(); engine = p
+    }
+    func load(_ u: URL) {
+        t0 = Date()
+        if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
+            var c = URLComponents(string: "http://127.0.0.1:7777/")!
+            c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
+            web.load(URLRequest(url: c.url!))
+        } else { web.load(URLRequest(url: u)) }
+    }
+    @objc func toggleEngine() {
+        bunMode.toggle()
+        if bunMode && engine == nil { startEngine() }
+        load(URL(string: shown.isEmpty ? home.absoluteString : shown)!)
+    }
+    func applicationWillTerminate(_ n: Notification) { engine?.terminate() }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -42,11 +69,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         window.contentView = col
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        web.load(URLRequest(url: home))
+        load(home)
 
         let menu = NSMenu(); let item = NSMenuItem(); menu.addItem(item)
         let sub = NSMenu(); item.submenu = sub
         sub.addItem(withTitle: "Focus Address Bar", action: #selector(focusBar), keyEquivalent: "l").target = self
+        sub.addItem(withTitle: "Toggle Bun Engine / WebKit", action: #selector(toggleEngine), keyEquivalent: "e").target = self
         sub.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         NSApp.mainMenu = menu
     }
@@ -54,9 +82,21 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func goForward() { web.goForward() }
     @objc func reloadPage() { web.reload() }
     @objc func focusBar() { window.makeFirstResponder(bar) }
-    @objc func go() { web.load(URLRequest(url: resolve(bar.stringValue))) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { bar.stringValue = w.url?.absoluteString ?? "" }
-    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { window.title = w.title ?? "browser" }
+    @objc func go() { load(resolve(bar.stringValue)) }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        var u = w.url?.absoluteString ?? ""
+        if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
+        shown = u; bar.stringValue = u
+    }
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(w.title ?? "")"
+    }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { window.title = "error: \(e.localizedDescription)" }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        window.title = "error: \(e.localizedDescription)"
+        if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.web.reload() } }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
