@@ -44,6 +44,42 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if bunMode && engine == nil { startEngine() }
         load(URL(string: shown.isEmpty ? home.absoluteString : shown)!)
     }
+    // Local-only stats: one JSON line per load in ~/Library/Application Support/browser/stats.jsonl
+    var lastStatus = 200
+    var statsURL: URL {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent("stats.jsonl")
+    }
+    func record(ms: Int, error: String?) {
+        var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": bunMode ? "bun" : "webkit",
+                                  "url": shown, "ms": ms, "status": lastStatus]
+        if let e = error { row["error"] = e }
+        guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
+        line += "\n"
+        if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
+        else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
+    }
+    @objc func showStats() {
+        let text = (try? String(contentsOf: statsURL, encoding: .utf8)) ?? ""
+        var g: [String: (n: Int, ms: Int, err: Int)] = [:]
+        var recent: [String] = []
+        for l in text.split(separator: "\n") {
+            guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any] else { continue }
+            let e = o["engine"] as? String ?? "?", ms = o["ms"] as? Int ?? 0
+            let bad = o["error"] != nil || (o["status"] as? Int ?? 200) >= 400
+            var v = g[e] ?? (0, 0, 0); v.n += 1; v.ms += ms; if bad { v.err += 1 }; g[e] = v
+            recent.append("\(e) \(ms) ms \(bad ? "ERROR " : "")\(o["url"] as? String ?? "")")
+        }
+        var h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>Browser stats (local only)</h2><table cellpadding=6><tr><th>engine<th>loads<th>avg ms<th>errors>"
+        for (e, v) in g.sorted(by: { $0.key < $1.key }) { h += "<tr><td>\(e)<td>\(v.n)<td>\(v.ms / max(v.n, 1))<td>\(v.err)" }
+        h += "</table><h3>Last 30</h3><pre>" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>File: \(statsURL.path)</p>"
+        web.loadHTMLString(h, baseURL: nil)
+    }
+    func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if let h = r.response as? HTTPURLResponse { lastStatus = h.statusCode }
+        decisionHandler(.allow)
+    }
     func applicationWillTerminate(_ n: Notification) { engine?.terminate() }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -75,6 +111,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let sub = NSMenu(); item.submenu = sub
         sub.addItem(withTitle: "Focus Address Bar", action: #selector(focusBar), keyEquivalent: "l").target = self
         sub.addItem(withTitle: "Toggle Bun Engine / WebKit", action: #selector(toggleEngine), keyEquivalent: "e").target = self
+        sub.addItem(withTitle: "Show Stats", action: #selector(showStats), keyEquivalent: "y").target = self
         sub.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         NSApp.mainMenu = menu
     }
@@ -91,10 +128,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
         window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(w.title ?? "")"
+        if w.url?.scheme != "about" && !shown.isEmpty && shown != "about:blank" { record(ms: ms, error: nil) }
     }
-    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { window.title = "error: \(e.localizedDescription)" }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) {
+        window.title = "error: \(e.localizedDescription)"; record(ms: Int(Date().timeIntervalSince(t0) * 1000), error: e.localizedDescription)
+    }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         window.title = "error: \(e.localizedDescription)"
+        record(ms: Int(Date().timeIntervalSince(t0) * 1000), error: e.localizedDescription)
         if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.web.reload() } }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
