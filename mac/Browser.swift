@@ -22,6 +22,7 @@ final class Tab {
     var shown = ""
     var t0 = Date()
     var status = 200
+    var fellBack = false
 }
 
 final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigationDelegate, NSTableViewDataSource, NSTableViewDelegate {
@@ -194,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func go() { load(resolve(bar.stringValue)); window.makeFirstResponder(tab.web) }
 
     func load(_ u: URL) {
-        tab.t0 = Date()
+        tab.t0 = Date(); tab.fellBack = false
         if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
             var c = URLComponents(string: "http://127.0.0.1:7777/")!
             c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
@@ -218,7 +219,18 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     // MARK: WKNavigationDelegate
     func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.web === w } }
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if let h = r.response as? HTTPURLResponse { owner(w)?.status = h.statusCode }
+        if let h = r.response as? HTTPURLResponse {
+            owner(w)?.status = h.statusCode
+            // Bun reader can't render this page (needs JS, or it errored): hand the real URL to WebKit.
+            if h.url?.host == "127.0.0.1", h.value(forHTTPHeaderField: "x-engine-fallback") != nil,
+               let c = URLComponents(url: h.url!, resolvingAgainstBaseURL: false),
+               let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w) {
+                t.fellBack = true; t.status = 200
+                decisionHandler(.cancel)
+                DispatchQueue.main.async { t.web.load(URLRequest(url: u)) }
+                return
+            }
+        }
         decisionHandler(.allow)
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
@@ -234,10 +246,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
-        if t === tab { window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(t.title)" }
+        if t === tab { window.title = "[\(bunMode ? (t.fellBack ? "bun→webkit" : "bun") : "webkit")] \(ms) ms · \(t.title)" }
         if !t.shown.isEmpty && t.shown != "about:blank" { record(t, ms: ms, error: nil) }
     }
     func fail(_ w: WKWebView, _ e: Error) {
+        if (e as NSError).code == NSURLErrorCancelled || (e as NSError).code == 102 { return }  // our own fallback cancel
         guard let t = owner(w) else { return }
         if benchActive { benchDone(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), err: e.localizedDescription); return }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
@@ -245,6 +258,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        let code = (e as NSError).code
+        if code == NSURLErrorCancelled || code == 102 { return }
         fail(w, e)
         if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { w.reload() } }
     }
