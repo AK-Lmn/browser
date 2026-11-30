@@ -21,8 +21,13 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     let web: TermWebView
     let card = Surface()
     let grip = NSView()
-    var heightC: NSLayoutConstraint!
+    enum Dock { case bottom, left }
+    var dock = Dock.bottom
+    var sizeC: NSLayoutConstraint!
+    var cardTopC: NSLayoutConstraint!, cardTrailC: NSLayoutConstraint!
     var paneH: CGFloat
+    var paneW: CGFloat = 460
+    var curSize: CGFloat { dock == .bottom ? paneH : paneW }
     var shown = false
     var proc: Process?
     var stdin: FileHandle?
@@ -34,6 +39,8 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         self.app = app
         let h = UserDefaults.standard.double(forKey: "termHeight")
         paneH = h >= TerminalPane.minH ? CGFloat(h) : TerminalPane.defaultH
+        let w = UserDefaults.standard.double(forKey: "termWidth")
+        if w >= 240 { paneW = CGFloat(w) }
         let root = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine"
         let base = URL(fileURLWithPath: root).standardized
         pageURL = base.appendingPathComponent("vendor/term.html")
@@ -52,11 +59,12 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         addSubview(card); card.addSubview(web)
         grip.translatesAutoresizingMaskIntoConstraints = false; grip.wantsLayer = true
         card.addSubview(grip)
-        heightC = heightAnchor.constraint(equalToConstant: 0)
+        sizeC = heightAnchor.constraint(equalToConstant: 0)
+        cardTopC = card.topAnchor.constraint(equalTo: topAnchor, constant: TerminalPane.gap)
+        cardTrailC = card.trailingAnchor.constraint(equalTo: trailingAnchor)
         NSLayoutConstraint.activate([
-            heightC,
-            card.leadingAnchor.constraint(equalTo: leadingAnchor), card.trailingAnchor.constraint(equalTo: trailingAnchor),
-            card.topAnchor.constraint(equalTo: topAnchor, constant: TerminalPane.gap), card.bottomAnchor.constraint(equalTo: bottomAnchor),
+            sizeC, cardTopC, cardTrailC,
+            card.leadingAnchor.constraint(equalTo: leadingAnchor), card.bottomAnchor.constraint(equalTo: bottomAnchor),
             web.leadingAnchor.constraint(equalTo: card.leadingAnchor), web.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             web.topAnchor.constraint(equalTo: card.topAnchor), web.bottomAnchor.constraint(equalTo: card.bottomAnchor),
             grip.leadingAnchor.constraint(equalTo: card.leadingAnchor), grip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
@@ -65,6 +73,21 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         isHidden = true
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Bottom dock (default) or left dock (layout E). Keeps the shown/hidden state.
+    func setDock(_ d: Dock) {
+        if d == dock { return }
+        dock = d
+        sizeC.isActive = false
+        sizeC = d == .bottom ? heightAnchor.constraint(equalToConstant: 0) : widthAnchor.constraint(equalToConstant: 0)
+        sizeC.constant = shown ? curSize + TerminalPane.gap : 0
+        sizeC.isActive = true
+        cardTopC.constant = d == .bottom ? TerminalPane.gap : 0
+        cardTrailC.constant = d == .bottom ? 0 : -TerminalPane.gap
+        window?.invalidateCursorRects(for: self)
+    }
+    var isFocused: Bool { guard let r = window?.firstResponder as? NSView else { return false }; return r.isDescendant(of: web) }
+    func setVisible(_ v: Bool) { if v && !shown { show() } else if !v && shown { hide() } }
 
     // MARK: show / hide
     func toggle() {
@@ -77,7 +100,7 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         shown = true; isHidden = false
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.18; c.allowsImplicitAnimation = true
-            heightC.animator().constant = paneH + TerminalPane.gap
+            sizeC.animator().constant = curSize + TerminalPane.gap
             window?.contentView?.layoutSubtreeIfNeeded()
         } completionHandler: { [weak self] in self?.focus() }
     }
@@ -86,25 +109,35 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         if let w = window, let r = w.firstResponder as? NSView, r.isDescendant(of: web), let a = app, a.tabs.indices.contains(a.cur) { w.makeFirstResponder(a.tab.web) }
         NSAnimationContext.runAnimationGroup({ c in
             c.duration = 0.15
-            heightC.animator().constant = 0
+            sizeC.animator().constant = 0
         }, completionHandler: { [weak self] in if self?.shown == false { self?.isHidden = true } })
     }
     func focus() { window?.makeFirstResponder(web); web.evaluateJavaScript("window.__term && window.__term.focus()") }
 
     // MARK: resize by dragging the top edge
-    override func resetCursorRects() { addCursorRect(NSRect(x: 0, y: bounds.height - TerminalPane.gap - 6, width: bounds.width, height: 10), cursor: .resizeUpDown) }
+    override func resetCursorRects() {
+        if dock == .bottom { addCursorRect(NSRect(x: 0, y: bounds.height - TerminalPane.gap - 6, width: bounds.width, height: 10), cursor: .resizeUpDown) }
+        else { addCursorRect(NSRect(x: bounds.width - TerminalPane.gap - 5, y: 0, width: 10, height: bounds.height), cursor: .resizeLeftRight) }
+    }
     override func hitTest(_ p: NSPoint) -> NSView? {
         let local = convert(p, from: superview)
-        if shown, local.y >= bounds.height - TerminalPane.gap - 4, local.y <= bounds.height - TerminalPane.gap + 4 { return self }
+        if shown {
+            if dock == .bottom, local.y >= bounds.height - TerminalPane.gap - 4, local.y <= bounds.height - TerminalPane.gap + 4 { return self }
+            if dock == .left, abs(local.x - (bounds.width - TerminalPane.gap)) <= 5 { return self }
+        }
         return super.hitTest(p)
     }
     override func mouseDragged(with e: NSEvent) {
         guard let s = superview else { return }
-        let maxH = max(TerminalPane.minH, s.bounds.height - 260)
-        paneH = min(maxH, max(TerminalPane.minH, paneH - e.deltaY))
-        heightC.constant = paneH + TerminalPane.gap
+        if dock == .bottom {
+            let maxH = max(TerminalPane.minH, s.bounds.height - 260)
+            paneH = min(maxH, max(TerminalPane.minH, paneH - e.deltaY))
+        } else {
+            paneW = min(max(300, s.bounds.width - 620), max(240, paneW + e.deltaX))
+        }
+        sizeC.constant = curSize + TerminalPane.gap
     }
-    override func mouseUp(with e: NSEvent) { UserDefaults.standard.set(Double(paneH), forKey: "termHeight") }
+    override func mouseUp(with e: NSEvent) { UserDefaults.standard.set(Double(paneH), forKey: "termHeight"); UserDefaults.standard.set(Double(paneW), forKey: "termWidth") }
 
     // MARK: engine/term.ts process
     func launch() {

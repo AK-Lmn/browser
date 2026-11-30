@@ -15,6 +15,7 @@ final class PageToolbar: NSView {
     let forward = HoverButton(symbol: "chevron.right", label: "Forward", weight: .semibold)
     let reload = HoverButton(symbol: "arrow.clockwise", label: "Reload")
     let chat = HoverButton(frame: .zero)
+    let tools = HoverButton(symbol: "square.grid.2x2", label: "Tools", size: 14)
     let box = Surface()
     let url: URLField
     var lead: NSLayoutConstraint!
@@ -43,7 +44,7 @@ final class PageToolbar: NSView {
         chat.widthAnchor.constraint(equalToConstant: 72).isActive = true
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
-        for v in [toggle, back, forward, reload, box, chat, line] as [NSView] { addSubview(v) }
+        for v in [toggle, back, forward, reload, box, tools, chat, line] as [NSView] { addSubview(v) }
         lead = toggle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
         NSLayoutConstraint.activate([
             lead, toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -52,7 +53,8 @@ final class PageToolbar: NSView {
             reload.leadingAnchor.constraint(equalTo: forward.trailingAnchor, constant: 2), reload.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.leadingAnchor.constraint(equalTo: reload.trailingAnchor, constant: 10), box.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.heightAnchor.constraint(equalToConstant: 28),
-            chat.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 10),
+            tools.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), tools.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8),
             chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),
             url.leadingAnchor.constraint(equalTo: box.leadingAnchor), url.trailingAnchor.constraint(equalTo: box.trailingAnchor),
             url.centerYAnchor.constraint(equalTo: box.centerYAnchor), url.heightAnchor.constraint(equalToConstant: 24),
@@ -143,6 +145,7 @@ final class StatusBar: Surface {
     private var args: (bun: Bool, fell: Bool, block: Bool) = (true, false, true)
     private var pageTitle = ""
     private var flashWork: DispatchWorkItem?
+    lazy var hC: NSLayoutConstraint = heightAnchor.constraint(equalToConstant: Theme.statusH)
 
     init(model: StatsModel) {
         self.model = model
@@ -157,7 +160,7 @@ final class StatusBar: Surface {
         right.orientation = .horizontal; right.spacing = 8; right.alignment = .centerY; right.translatesAutoresizingMaskIntoConstraints = false
         addSubview(left); addSubview(right); addSubview(line)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Theme.statusH),
+            hC,
             left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), left.centerYAnchor.constraint(equalTo: centerYAnchor),
             right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), right.centerYAnchor.constraint(equalTo: centerYAnchor),
             right.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 16),

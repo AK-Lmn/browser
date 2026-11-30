@@ -80,6 +80,18 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var bunMode = false
     var engine: Process?
     lazy var term = TerminalPane(app: self)
+    lazy var chat = ChatPane(app: self)
+    lazy var toolsPop = ToolsPopover(app: self)
+    var curLayout = LayoutID.A
+    var layoutC: [NSLayoutConstraint] = []
+    var rootView: NSView!
+    var sidebarBeforeFocus = true
+    // parallel preload (Bun preview over a hidden WebKit load)
+    var engineReady = false
+    var parallelFirst = false
+    var previewView: PreviewWeb?
+    var previewTab: Tab?
+    var previewWork: DispatchWorkItem?
     var tab: Tab { tabs[cur] }
 
     // MARK: speed: tracker blocking (WebKit content rules), DNS prewarm
@@ -219,7 +231,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         toolbar.back.onClick = { [weak self] in self?.goBack() }
         toolbar.forward.onClick = { [weak self] in self?.goForward() }
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
-        toolbar.chat.onClick = { ToastCenter.show(ToastSpec(body: "Chat is not built yet", id: "chat")) }
+        toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
+        toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
         statusBar.trackers.onClick = { [weak self] in self?.toggleBlocking() }
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
@@ -233,7 +246,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if s.paletteFromBar { s.focusBar() } else if s.tabs.indices.contains(s.cur) { s.window.makeFirstResponder(s.tab.web) }
         }
 
-        root.addSubview(side); root.addSubview(container); root.addSubview(toolbar); root.addSubview(statusBar); root.addSubview(term)
+        rootView = root
+        root.addSubview(side); root.addSubview(container); root.addSubview(chat); root.addSubview(toolbar); root.addSubview(statusBar); root.addSubview(term)
         NSLayoutConstraint.activate([
             side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             side.topAnchor.constraint(equalTo: root.topAnchor),
@@ -242,16 +256,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
-            container.leadingAnchor.constraint(equalTo: side.trailingAnchor),
-            container.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            container.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-            term.leadingAnchor.constraint(equalTo: side.trailingAnchor), term.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            term.bottomAnchor.constraint(equalTo: statusBar.topAnchor, constant: -8),
-            container.bottomAnchor.constraint(equalTo: term.topAnchor),
-        ])
+        ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
         ToastCenter.host = root; ToastCenter.statusBar = statusBar
         refreshChrome()
         buildMenu()
+        applyLayout(ProcessInfo.processInfo.environment["BROWSER_LAYOUT"].flatMap { LayoutID(rawValue: $0.uppercased()) } ?? App.storedLayout)
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         prewarm("search.flisk.si")
@@ -259,11 +268,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if ProcessInfo.processInfo.environment["BENCH"] != nil { self.startBench() }
             else {
                 // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
+                // Run in parallel, none blocking the window: Bun engine boot, the first WebKit load (see load) and tab restore.
                 self.bunMode = true; self.startEngine()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
-                    for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
-                }
+                self.parallelFirst = ProcessInfo.processInfo.environment["ENGINE_PARALLEL"] != "0"
+                self.pollEngine()
+                if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
+                for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
                 if let demo = ProcessInfo.processInfo.environment["BROWSER_DEMO"] {   // debug: open a UI state at launch
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                         switch demo {
@@ -271,8 +281,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "plus": self.togglePlus()
                         case "tip": self.showTips()
                         case "toast": ToastCenter.show(ToastSpec(body: "Demo toast", id: "demo"))
-                        case "terminal": self.term.show()
-                        default: break   // layouts, sidechat: not built yet
+                        case "terminal": self.applyLayout(.B)
+                        case "layouts": self.showChooser()
+                        case "sidechat": self.applyLayout(.C)
+                        case "tools": self.toggleTools()
+                        default: break
                         }
                     }
                 }
@@ -427,7 +440,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         addTab(url: nil); tab.title = "MCP server"; reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }
-    @objc func toggleTerminal() { term.toggle() }
+    @objc func toggleTools() {
+        if toolsPop.isShown { toolsPop.performClose(nil); return }
+        toolsPop.reload()
+        toolsPop.show(relativeTo: toolbar.tools.bounds, of: toolbar.tools, preferredEdge: .maxY)
+    }
     @objc func showTips() { TipModal.show(in: window.contentView!) }
     var paletteFromBar = false
     @objc func showPalette() {
@@ -460,7 +477,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("reload", "Reload", "arrow.clockwise", "⌘R") { [weak self] in self?.reloadPage() }
         cmd("addr", "Focus Address Bar", "link", "⌘L") { [weak self] in self?.focusBar() }
         cmd("sidebar", "Toggle Sidebar", "sidebar.left", "⌘S") { [weak self] in self?.toggleSidebar() }
-        cmd("terminal", "Terminal", "terminal", "⌘J", "Shell in a pane at the bottom", ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
+        cmd("terminal", "Terminal", "terminal", "⌘J", "Shell pane", ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
+        cmd("chat", "Side Chat", "bubble.left.and.magnifyingglass", "⌘;", "Chat pane next to the page", ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
+        cmd("layout", "Choose Layout", "rectangle.split.3x1", "⇧⌘L", "Layouts A to G", ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }
+        cmd("tools", "Tools", "square.grid.2x2", nil) { [weak self] in self?.toggleTools() }
         cmd("tips", "Show Tips", "lightbulb", nil) { [weak self] in self?.showTips() }
         if !q.isEmpty {
             let u = resolve(q)
@@ -488,7 +508,6 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "New Folder", #selector(newFolderCmd), "n", [.command, .shift])
         item(tm, "Command Palette", #selector(showPalette), "k")
         item(tm, "Quick Panel", #selector(togglePlus), "j", [.command, .shift])
-        item(tm, "Toggle Terminal", #selector(toggleTerminal), "j")
         item(tm, "Show Tips", #selector(showTips), "")
         item(tm, "Focus Command Bar", #selector(focusBar), "l")
         item(tm, "Back", #selector(goBack), "[")
@@ -500,6 +519,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Toggle Sidebar", #selector(toggleSidebar), "s")
         item(tm, "Next Tab", #selector(nextTab), "}")
         item(tm, "Previous Tab", #selector(prevTab), "{")
+        let toolItem = NSMenuItem(title: "Tools", action: nil, keyEquivalent: ""); main.addItem(toolItem); let tlm = NSMenu(title: "Tools"); toolItem.submenu = tlm
+        item(tlm, "Browser", #selector(focusBrowser), "b", [.command, .shift])
+        item(tlm, "Files", #selector(revealFiles), "f", [.command, .shift])
+        item(tlm, "Terminal", #selector(toggleTerminal), "j")
+        item(tlm, "Side Chat", #selector(toggleChat), ";")
+        item(tlm, "Background Tasks (Stats)", #selector(showStats), "")
+        item(tlm, "Choose Layout...", #selector(showChooser), "l", [.command, .shift])
         let spItem = NSMenuItem(title: "Space", action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: "Space"); spItem.submenu = sm
         item(sm, "New Space", #selector(newSpace), "n", [.command, .option])
         item(sm, "Next Space", #selector(nextSpace), "\t", [.control])
@@ -527,6 +553,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func show(_ i: Int) {
         guard tabs.indices.contains(i) else { return }
+        dropPreview()
         container.subviews.forEach { $0.removeFromSuperview() }
         cur = i
         if tab.space != curSpace.id, let s = spaces.first(where: { $0.id == tab.space }) { curSpace = s; tint.set(s.color.color, animated: true) }
@@ -781,11 +808,65 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
     func load(_ u: URL) {
         tab.t0 = Date(); tab.fellBack = false
+        // First page of the launch: WebKit starts the real load at once (hidden) while the Bun reader paints a preview.
+        if parallelFirst, bunMode, !benchActive, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
+            parallelFirst = false
+            startPreview(for: u, tab: tab)
+            tab.web.load(URLRequest(url: u))
+            return
+        }
         if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
             var c = URLComponents(string: "http://127.0.0.1:7777/")!
             c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
             tab.web.load(URLRequest(url: c.url!))
         } else { tab.web.load(URLRequest(url: u)) }
+    }
+    // MARK: parallel preload: Bun preview first, then WebKit takes over
+    /// Polls the engine in the background (never blocks the window); any HTTP answer means it is listening.
+    func pollEngine() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var req = URLRequest(url: URL(string: "http://127.0.0.1:7777/")!); req.timeoutInterval = 0.3
+            let end = Date().addingTimeInterval(3)
+            while Date() < end {
+                let sem = DispatchSemaphore(value: 0); var ok = false
+                URLSession.shared.dataTask(with: req) { _, r, _ in ok = r != nil; sem.signal() }.resume()
+                sem.wait()
+                if ok { DispatchQueue.main.async { self?.engineReady = true; self?.previewView?.kick() }; return }
+                Thread.sleep(forTimeInterval: 0.04)
+            }
+        }
+    }
+    func startPreview(for u: URL, tab t: Tab) {
+        dropPreview()
+        let pv = PreviewWeb(target: u)
+        pv.onFallback = { [weak self] in self?.revealReal(t, markWebKit: false) }
+        pv.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(pv)
+        NSLayoutConstraint.activate([pv.leadingAnchor.constraint(equalTo: container.leadingAnchor), pv.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                                     pv.topAnchor.constraint(equalTo: container.topAnchor), pv.bottomAnchor.constraint(equalTo: container.bottomAnchor)])
+        previewView = pv; previewTab = t
+        t.web.alphaValue = 0
+        if engineReady { pv.kick() }
+        let w = DispatchWorkItem { [weak self] in self?.revealReal(t, markWebKit: true) }
+        previewWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: w)
+    }
+    func dropPreview() {
+        previewWork?.cancel(); previewWork = nil
+        previewView?.removeFromSuperview(); previewView = nil
+        previewTab?.web.alphaValue = 1; previewTab = nil
+    }
+    /// Crossfade preview -> real WebKit page (0.18 s), then drop the preview.
+    func revealReal(_ t: Tab, markWebKit: Bool) {
+        guard previewTab === t else { return }
+        previewWork?.cancel(); previewWork = nil
+        let pv = previewView; previewView = nil; previewTab = nil
+        if markWebKit { t.fellBack = true }
+        if t === tab { refreshChrome() }
+        if reduceMotion || pv == nil { t.web.alphaValue = 1; pv?.removeFromSuperview(); return }
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = 0.18
+            t.web.animator().alphaValue = 1; pv?.animator().alphaValue = 0
+        }, completionHandler: { pv?.removeFromSuperview() })
     }
     func startEngine() {
         let bun = NSHomeDirectory() + "/.bun/bin/bun"
@@ -830,6 +911,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         guard let t = owner(w) else { return }
         let ms = Int(Date().timeIntervalSince(t.t0) * 1000)
+        if previewTab === t { revealReal(t, markWebKit: true) }
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         reloadSidebar(); save(); fetchFavicon(t)
@@ -838,7 +920,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             record(t, ms: ms, error: nil)
             if !tipScheduled, let root = window.contentView {
                 tipScheduled = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { TipModal.showIfFirstRun(in: root) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.showFirstRunUI(in: root) }
             }
         }
     }
