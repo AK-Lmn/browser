@@ -52,7 +52,6 @@ Security notes:
 
 Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; copied from a local project that pins @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, not downloaded from a CDN). Re-vendor manually to update.
 
-Debug: `open --env BROWSER_DEMO=<palette|plus|tip|toast|terminal> mac/build/browser.app` opens that UI at launch (layouts, sidechat are accepted but not built yet).
 
 ## Parallel engine (Bun preview + WebKit)
 Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same time, asks the local Bun reader (127.0.0.1:7777, no cookies) for a light preview. The preview shows first, then WebKit crossfades in. stats.jsonl rows have `bun_ms`, `webkit_ms`, `ms` (= WebKit), `shown`. The page URL is fetched twice; Ask URLs, localhost, URLs with token/code/key/reset, and hosts in the `readerSkipHosts` default are never sent to the reader. Cmd+E toggles parallel / WebKit only (next navigation). BENCH=1 keeps the single-engine loader.
