@@ -1,6 +1,6 @@
 # Architecture
 
-Greenfield design that borrows fx's discipline. All sizes and speeds are from memory or the projects' own claims. Nothing is built or measured.
+Greenfield design. vercel-labs/fx is the methodology model (layout, docs, tests, size budget, scope discipline), not code; see PLAYBOOK.md. All sizes and speeds are from memory or the projects' own claims. Nothing is built or measured.
 
 ## Layers (multi-process, so a crash or exploit stays contained)
 

@@ -13,6 +13,8 @@ Ordered by ICE (see ICE.md), grouped into phases. Honest scope: v0.1 is an agent
 - Reader mode / HTML to Markdown (5.12)
 - CDP subset (3.84)
 
+Budget note (v0.1): fx supports this. Its CI fails a PR when a benchmarked command exceeds 2 ms mean on Linux, warns on a binary-size delta above about 50 KiB per PR vs base, and enforces release size ceilings. Do not copy those numbers (a Zig static CLI). From the first runnable binary: benchmark `browser --version` and `browser fetch file://fixture.html --dump md` (Linux enforced, other OS informational), report stripped-size delta vs base, set first budgets at about 2x the measured median, then ratchet down. Unverified: fx's numbers were read from its docs, not run.
+
 ## v0.2 (a few months): static rendering of simple pages
 
 - Adblock + tracker blocking (4.48)

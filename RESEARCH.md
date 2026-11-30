@@ -4,7 +4,7 @@ Sources and caveats. Nothing was cloned, built or benchmarked. Sizes and speed r
 
 ## vercel-labs/fx
 https://github.com/vercel-labs/fx (also /sdk, /examples/browser-agent, /benchmarks, https://fx.sh/docs)
-Not a browser: an experimental Apache-2.0 terminal coding agent in Zig (single native binary, MCP, ACP, libfx with Wasm build). Reusable: single-binary packaging, CI startup/size budgets (README claims a 2 ms limit on `fx help`, unverified), MCP/ACP, optional embedded agent panel. Not reusable: any rendering, JS, networking or PDF code. Only README, libfx README head, third-party notices and directory listings were read.
+Not a browser, and none of its code is used: it is our methodology model (layout, docs, tests, size budget, scope discipline), see PLAYBOOK.md. An experimental Apache-2.0 terminal coding agent in Zig (single native binary, MCP, ACP, libfx with Wasm build). Reusable: single-binary packaging, CI startup/size budgets (README claims a 2 ms limit on `fx help`, unverified), MCP/ACP, optional embedded agent panel. Not reusable as code: any rendering, JS, networking or PDF code. Only README, libfx README head, third-party notices and directory listings were read.
 
 ## fleet, linux2wasm, unkernel
 - https://github.com/flisk-sh/fleet: Cloudflare Worker API starting agent sandbox pods; not a browser.
