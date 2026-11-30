@@ -28,6 +28,8 @@ final class ToastView: Surface {
     let spec: ToastSpec
     var onClose: () -> Void
     private var timer: Timer?
+    var removed = false          // guards against double removal (timer + close button + replace-by-id)
+    func stopTimer() { timer?.invalidate() }
     private var tracking: NSTrackingArea?
     init(_ s: ToastSpec, onClose: @escaping () -> Void) {
         spec = s; self.onClose = onClose
@@ -114,8 +116,10 @@ enum ToastCenter {
     }
     static func dismiss(id: String) { if let t = byID[id] { remove(t, animated: true) } }
     private static func remove(_ t: ToastView, animated: Bool) {
+        guard !t.removed else { return }
+        t.removed = true; t.stopTimer()
         if let id = t.spec.id, byID[id] === t { byID[id] = nil }
-        let done = { stack?.removeArrangedSubview(t); t.removeFromSuperview() }
+        let done = { if let s = stack, s.arrangedSubviews.contains(t) { s.removeArrangedSubview(t) }; t.removeFromSuperview() }
         if !animated { done(); return }
         NSAnimationContext.runAnimationGroup({ $0.duration = reduceMotion ? 0 : 0.14; t.animator().alphaValue = 0 }, completionHandler: done)
     }
