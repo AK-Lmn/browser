@@ -36,6 +36,8 @@ final class Tab {
     var t0 = Date()
     var status = 200
     var fellBack = false
+    var pinned = false
+    var pending: URL?   // restored tab: load only when first shown (keeps startup light)
 }
 
 final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigationDelegate, NSTableViewDataSource, NSTableViewDelegate {
@@ -165,7 +167,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
                 self.bunMode = true; self.startEngine()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    if self.tabs.isEmpty { self.addTab(url: home) }
+                    if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
                     for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
                 }
             }
@@ -180,6 +182,44 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
         }
     }
+    // MARK: session restore + pinned tabs (~/Library/Application Support/browser/session.json)
+    var sessionURL: URL { statsURL.deletingLastPathComponent().appendingPathComponent("session.json") }
+    func save() {
+        if benchActive { return }
+        let rows: [[String: Any]] = tabs.compactMap { t in
+            let u = t.pending?.absoluteString ?? t.shown
+            guard u.hasPrefix("http") else { return nil }
+            return ["url": u, "title": t.title, "pinned": t.pinned]
+        }
+        let curURL = tabs.indices.contains(cur) ? (tabs[cur].pending?.absoluteString ?? tabs[cur].shown) : ""
+        let obj: [String: Any] = ["tabs": rows, "current": curURL]
+        if let d = try? JSONSerialization.data(withJSONObject: obj) { try? d.write(to: sessionURL, options: .atomic) }
+    }
+    func restore() -> Bool {
+        guard let d = try? Data(contentsOf: sessionURL), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let rows = o["tabs"] as? [[String: Any]], !rows.isEmpty else { return false }
+        let curURL = o["current"] as? String ?? ""
+        var pick = 0
+        for (i, r) in rows.enumerated() {
+            guard let us = r["url"] as? String, let u = URL(string: us) else { continue }
+            let t = Tab(config: config)
+            t.web.navigationDelegate = self; t.web.autoresizingMask = [.width, .height]
+            t.title = r["title"] as? String ?? us; t.shown = us; t.pinned = r["pinned"] as? Bool ?? false; t.pending = u
+            tabs.append(t)
+            if us == curURL { pick = tabs.count - 1 }
+            _ = i
+        }
+        if tabs.isEmpty { return false }
+        table.reloadData(); show(pick)
+        return true
+    }
+    @objc func togglePin() {
+        let t = tab; t.pinned.toggle()
+        tabs = tabs.filter { $0.pinned } + tabs.filter { !$0.pinned }
+        cur = tabs.firstIndex { $0 === t } ?? 0
+        table.reloadData(); show(cur); save()
+        setStatus(t.pinned ? "pinned" : "unpinned")
+    }
     func setStatus(_ t: String) { status.stringValue = t; window.title = t }
 
     func buildMenu() {
@@ -190,6 +230,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let tabItem = NSMenuItem(title: "Tab", action: nil, keyEquivalent: ""); main.addItem(tabItem); let tm = NSMenu(title: "Tab"); tabItem.submenu = tm
         item(tm, "New Tab", #selector(newTab), "t")
         item(tm, "Close Tab", #selector(closeTab), "w")
+        item(tm, "Pin / Unpin Tab", #selector(togglePin), "d")
         item(tm, "Focus Command Bar", #selector(focusBar), "l")
         item(tm, "Back", #selector(goBack), "[")
         item(tm, "Forward", #selector(goForward), "]")
@@ -221,11 +262,16 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.stringValue = tab.shown
         table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
         window.title = tab.title
+        if let u = tab.pending { tab.pending = nil; load(u) }
+        save()
     }
     @objc func newTab() { addTab(url: nil); bar.stringValue = "" }
-    @objc func closeTab() { close(at: cur) }
+    @objc func closeTab() {
+        if tab.pinned { setStatus("pinned tab: unpin first (⌘D)"); return }
+        close(at: cur)
+    }
     func close(at i: Int) {
-        guard i >= 0 && i < tabs.count else { return }
+        guard i >= 0 && i < tabs.count, !tabs[i].pinned else { return }
         if tabs.count == 1 { tabs[0].web.load(URLRequest(url: home)); return }
         tabs.remove(at: i)
         if i < cur { cur -= 1 }
@@ -238,11 +284,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         guard row >= 0 && row < tabs.count else { return nil }
         let cell = NSView()
-        let l = NSTextField(labelWithString: tabs[row].title)
+        let l = NSTextField(labelWithString: (tabs[row].pinned ? "📌 " : "") + tabs[row].title)
         l.font = .systemFont(ofSize: 13, weight: .medium); l.lineBreakMode = .byTruncatingTail
         l.translatesAutoresizingMaskIntoConstraints = false
         let x = NSButton(title: "×", target: self, action: #selector(closeRow(_:)))
-        x.isBordered = false; x.tag = row; x.contentTintColor = .tertiaryLabelColor; x.font = .systemFont(ofSize: 15)
+        x.isHidden = tabs[row].pinned; x.isBordered = false; x.tag = row; x.contentTintColor = .tertiaryLabelColor; x.font = .systemFont(ofSize: 15)
         x.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(l); cell.addSubview(x)
         NSLayoutConstraint.activate([
@@ -320,6 +366,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
+        save()
         if t === tab { setStatus("[\(bunMode ? (t.fellBack ? "bun→webkit" : "bun") : "webkit")] \(ms) ms · \(t.title)") }
         if !t.shown.isEmpty && t.shown != "about:blank" { record(t, ms: ms, error: nil) }
     }
