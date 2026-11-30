@@ -16,7 +16,8 @@ func resolve(_ raw: String) -> URL {
 }
 
 final class Tab {
-    let web = WKWebView()
+    let web: WKWebView
+    init(config: WKWebViewConfiguration) { web = WKWebView(frame: .zero, configuration: config) }
     var title = "New tab"
     var shown = ""
     var t0 = Date()
@@ -33,6 +34,34 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var bunMode = false
     var engine: Process?
     var tab: Tab { tabs[cur] }
+
+    // MARK: speed: tracker blocking (WebKit content rules), DNS prewarm
+    let config = WKWebViewConfiguration()
+    var ruleList: WKContentRuleList?
+    var blocking = true
+    static let trackerDomains = ["doubleclick.net", "googlesyndication.com", "google-analytics.com", "googletagmanager.com",
+        "googleadservices.com", "facebook.net", "connect.facebook.com", "hotjar.com", "scorecardresearch.com", "adnxs.com",
+        "taboola.com", "outbrain.com", "criteo.com", "amazon-adsystem.com", "segment.io", "mixpanel.com", "fullstory.com",
+        "quantserve.com", "chartbeat.com", "moatads.com", "adsrvr.org", "rubiconproject.com", "pubmatic.com", "openx.net"]
+    func compileRules(_ done: @escaping () -> Void) {
+        let rules = App.trackerDomains.map { d -> [String: Any] in
+            ["trigger": ["url-filter": d.replacingOccurrences(of: ".", with: "\\.")], "action": ["type": "block"]] }
+        let json = String(data: try! JSONSerialization.data(withJSONObject: rules), encoding: .utf8)!
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "trackers", encodedContentRuleList: json) { list, _ in
+            self.ruleList = list; self.applyBlocking(); done()
+        }
+    }
+    func applyBlocking() {
+        guard let l = ruleList else { return }
+        let ucs = [config.userContentController] + tabs.map { $0.web.configuration.userContentController }
+        for u in ucs { u.remove(l); if blocking { u.add(l) } }
+    }
+    @objc func toggleBlocking() { blocking.toggle(); applyBlocking(); tab.web.reload(); window.title = "tracker blocking: \(blocking ? "ON" : "OFF")" }
+    func prewarm(_ host: String) { DispatchQueue.global(qos: .utility).async { var r: UnsafeMutablePointer<addrinfo>?; getaddrinfo(host, "443", nil, &r); if r != nil { freeaddrinfo(r) } } }
+    func controlTextDidChange(_ n: Notification) {
+        let u = resolve(bar.stringValue)
+        if u.host != "search.flisk.si", let h = u.host { prewarm(h) }
+    }
 
     // MARK: launch / UI
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -92,7 +121,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         buildMenu()
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        addTab(url: home)
+        prewarm("search.flisk.si")
+        compileRules {
+            if ProcessInfo.processInfo.environment["BENCH"] != nil { self.startBench() } else { self.addTab(url: home) }
+        }
     }
 
     func buildMenu() {
@@ -109,6 +141,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Reload", #selector(reloadPage), "r")
         item(tm, "Toggle Bun Engine / WebKit", #selector(toggleEngine), "e")
         item(tm, "Show Stats", #selector(showStats), "y")
+        item(tm, "Toggle Tracker Blocking", #selector(toggleBlocking), "b")
         item(tm, "Next Tab", #selector(nextTab), "}")
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: "Edit"); editItem.submenu = em
         item(em, "Cut", Selector(("cut:")), "x"); item(em, "Copy", Selector(("copy:")), "c")
@@ -118,7 +151,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
     // MARK: tabs
     func addTab(url: URL?) {
-        let t = Tab()
+        let t = Tab(config: config)
         t.web.navigationDelegate = self
         t.web.autoresizingMask = [.width, .height]
         tabs.append(t); cur = tabs.count - 1
@@ -143,6 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func nextTab() { show((cur + 1) % tabs.count) }
     func numberOfRows(in t: NSTableView) -> Int { tabs.count }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
+        guard row >= 0 && row < tabs.count else { return nil }
         let l = NSTextField(labelWithString: tabs[row].title)
         l.lineBreakMode = .byTruncatingTail
         return l
@@ -197,6 +231,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         guard let t = owner(w) else { return }
         let ms = Int(Date().timeIntervalSince(t.t0) * 1000)
+        if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
         if t === tab { window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(t.title)" }
@@ -204,6 +239,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func fail(_ w: WKWebView, _ e: Error) {
         guard let t = owner(w) else { return }
+        if benchActive { benchDone(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), err: e.localizedDescription); return }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
         if t === tab { window.title = "error: \(e.localizedDescription)" }
     }
@@ -244,6 +280,58 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         h += "</table><h3>Last 30</h3><pre>" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>File: \(statsURL.path)</p>"
         tab.title = "Stats"; table.reloadData()
         tab.web.loadHTMLString(h, baseURL: nil)
+    }
+
+    // MARK: benchmark: BENCH=1 ./browser  -> cold-cache load of the same URLs in 3 modes, writes bench.md
+    static let benchURLs = ["https://example.com/", "https://news.ycombinator.com/", "https://en.wikipedia.org/wiki/WebKit",
+        "https://search.flisk.si/", "https://www.bbc.com/news", "https://edition.cnn.com/", "https://www.theverge.com/"]
+    static let benchModes = ["webkit", "webkit+block", "bun"]
+    var benchActive = false
+    var benchQueue: [(String, String)] = []
+    var benchRows: [String: [Int?]] = [:]
+    var benchCurrent: (String, String)?
+    var benchWork: DispatchWorkItem?
+    func startBench() {
+        benchActive = true
+        startEngine()
+        for m in App.benchModes { for u in App.benchURLs { benchQueue.append((m, u)) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.benchNext() }
+    }
+    func benchNext() {
+        guard !benchQueue.isEmpty else { return benchFinish() }
+        let (m, u) = benchQueue.removeFirst(); benchCurrent = (m, u)
+        bunMode = (m == "bun"); blocking = (m == "webkit+block")
+        config.websiteDataStore = WKWebsiteDataStore.nonPersistent()   // cold cache every load
+        applyBlocking()
+        let old = tabs; addTab(url: nil)
+        old.forEach { $0.web.removeFromSuperview() }; tabs = [tab]; cur = 0; table.reloadData()
+        load(URL(string: u)!)
+        let w = DispatchWorkItem { [weak self] in if let t = self?.tabs.first { self?.benchDone(t, ms: 20000, err: "timeout") } }
+        benchWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: w)
+    }
+    func benchDone(_ t: Tab, ms: Int, err: String?) {
+        guard let (m, u) = benchCurrent else { return }
+        benchCurrent = nil; benchWork?.cancel()
+        let bad = err != nil || t.status >= 400
+        benchRows[u, default: []].append(bad ? nil : ms)
+        if bad { let line = "\(m) \(u) status=\(t.status) err=\(err ?? "none")\n"
+            let f = statsURL.deletingLastPathComponent().appendingPathComponent("bench-errors.log")
+            if let h = try? FileHandle(forWritingTo: f) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() } else { try? line.write(to: f, atomically: true, encoding: .utf8) } }
+        _ = m
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.benchNext() }
+    }
+    func benchFinish() {
+        var md = "# Benchmark: cold-cache load time (ms, lower is better)\n\nwebkit = plain WebKit, webkit+block = with tracker blocking, bun = Bun reader (HTML only, no JS/CSS). `-` = failed.\n\n| URL | webkit | webkit+block | bun |\n|---|---|---|---|\n"
+        var sums = [Int](repeating: 0, count: 3), counts = [Int](repeating: 0, count: 3)
+        for u in App.benchURLs {
+            // rows were appended in mode order for each url: queue is mode-major, so per-url array index == mode index
+            let r = benchRows[u] ?? []
+            md += "| \(u) | " + (0..<3).map { i in
+                if i < r.count, let v = r[i] { sums[i] += v; counts[i] += 1; return String(v) } else { return "-" } }.joined(separator: " | ") + " |\n"
+        }
+        md += "| **average** | " + (0..<3).map { counts[$0] > 0 ? String(sums[$0] / counts[$0]) : "-" }.joined(separator: " | ") + " |\n"
+        try? md.write(to: statsURL.deletingLastPathComponent().appendingPathComponent("bench.md"), atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
     }
 
     func applicationWillTerminate(_ n: Notification) { engine?.terminate() }
