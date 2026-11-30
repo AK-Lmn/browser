@@ -94,6 +94,7 @@ final class ChatPane: NSView, WKNavigationDelegate, WKUIDelegate {
 final class PreviewWeb: WKWebView, WKNavigationDelegate {
     let target: URL
     var onFallback: (() -> Void)?
+    var onLoaded: (() -> Void)?
     private var started = false
     init(target: URL) {
         self.target = target
@@ -122,5 +123,6 @@ final class PreviewWeb: WKWebView, WKNavigationDelegate {
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(a.request.url?.host == "127.0.0.1" ? .allow : .cancel)
     }
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { onLoaded?() }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { if (e as NSError).code != NSURLErrorCancelled && (e as NSError).code != 102 { onFallback?() } }
 }

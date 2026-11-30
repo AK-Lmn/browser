@@ -36,6 +36,10 @@ final class Tab {
     var t0 = Date()
     var status = 200
     var fellBack = false
+    var loadID = 0          // bumped on every load(); async callbacks capture it
+    var bunMs: Int?
+    var webkitMs: Int?
+    var shownLeg = "webkit"  // which leg the user saw first: bun | webkit | skeleton
     var id = UUID()
     var space = UUID()
     var folder: UUID?
@@ -88,7 +92,6 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var sidebarBeforeFocus = true
     // parallel preload (Bun preview over a hidden WebKit load)
     var engineReady = false
-    var parallelFirst = false
     var previewView: PreviewWeb?
     var previewTab: Tab?
     var previewWork: DispatchWorkItem?
@@ -120,7 +123,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         ToastCenter.show(ToastSpec(body: "Tracker blocking: \(blocking ? "ON" : "OFF")", id: "block")); refreshChrome()
     }
     func refreshChrome() {
-        statusBar.update(bunMode: bunMode, fellBack: tabs.indices.contains(cur) ? tab.fellBack : false, blocking: blocking)
+        let has = tabs.indices.contains(cur)
+        statusBar.update(bunMode: bunMode, fellBack: has ? tab.fellBack : false, blocking: blocking, bunMs: has ? tab.bunMs : nil, webkitMs: has ? tab.webkitMs : nil)
     }
     func prewarm(_ host: String) { DispatchQueue.global(qos: .utility).async { var r: UnsafeMutablePointer<addrinfo>?; getaddrinfo(host, "443", nil, &r); if r != nil { freeaddrinfo(r) } } }
     func controlTextDidChange(_ n: Notification) {
@@ -270,7 +274,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
                 // Run in parallel, none blocking the window: Bun engine boot, the first WebKit load (see load) and tab restore.
                 self.bunMode = true; self.startEngine()
-                self.parallelFirst = ProcessInfo.processInfo.environment["ENGINE_PARALLEL"] != "0"
+                self.bunMode = ProcessInfo.processInfo.environment["ENGINE_PARALLEL"] != "0"
                 self.pollEngine()
                 if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
                 for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
@@ -468,9 +472,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("new", "New Tab", "plus", "⌘T") { [weak self] in self?.newTab() }
         cmd("close", "Close Tab", "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? "Unpin Tab" : "Pin Tab", "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
-        cmd("engine", "Toggle Engine: now \(bunMode ? "bun" : "webkit")", "bolt", "⌘E", "Bun reader first, WebKit for JS pages", ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
+        cmd("engine", "Toggle Engine: now \(bunMode ? "parallel" : "webkit only")", "bolt", "⌘E", "Bun preview first, WebKit takes over", ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
         cmd("block", "Tracker Blocking: \(blocking ? "ON" : "OFF")", "shield", "⌘B", nil, ["trackers", "ads", "privacy"]) { [weak self] in self?.toggleBlocking() }
-        let avg = stats.avg(engine: bunMode ? "bun" : "webkit").map { "avg \($0) ms · " } ?? ""
+        let avg = stats.avg(engine: "webkit").map { "avg \($0) ms · " } ?? ""
         cmd("stats", "Show Stats", "chart.bar", "⌘Y", "\(avg)\(stats.blocked) trackers blocked", ["stats", "speed", "benchmark"]) { [weak self] in self?.showStats() }
         cmd("back", "Back", "chevron.left", "⌘[") { [weak self] in self?.goBack() }
         cmd("fwd", "Forward", "chevron.right", "⌘]") { [weak self] in self?.goForward() }
@@ -803,19 +807,36 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func focusBar() { window.makeFirstResponder(bar) }
     @objc func goBack() { tab.web.goBack() }
     @objc func goForward() { tab.web.goForward() }
-    @objc func reloadPage() { tab.web.reload() }
+    @objc func reloadPage() {
+        if bunMode, !benchActive, let u = URL(string: tab.shown), readerEligible(u) { load(u) } else { tab.web.reload() }
+    }
     @objc func go() { load(resolve(bar.stringValue)); window.makeFirstResponder(tab.web) }
 
+    /// Parallel mode: WebKit loads the real URL at once (hidden under the preview) while the Bun reader paints a preview.
+    /// Bench mode keeps the old single-engine loader (loadSingle) so BENCH numbers stay comparable.
     func load(_ u: URL) {
-        tab.t0 = Date(); tab.fellBack = false
-        // First page of the launch: WebKit starts the real load at once (hidden) while the Bun reader paints a preview.
-        if parallelFirst, bunMode, !benchActive, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
-            parallelFirst = false
-            startPreview(for: u, tab: tab)
-            tab.web.load(URLRequest(url: u))
+        let t = tab
+        t.t0 = Date(); t.fellBack = false; t.loadID += 1; t.bunMs = nil; t.webkitMs = nil; t.shownLeg = "webkit"
+        dropPreview()
+        if bunMode, !benchActive, readerEligible(u) {
+            startPreview(for: u, tab: t)
+            t.web.load(URLRequest(url: u))
             return
         }
-        if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
+        loadSingle(u)
+    }
+    /// Skip the reader for local hosts, Ask questions and one-time links (a double fetch could burn a token).
+    func readerEligible(_ u: URL) -> Bool {
+        guard u.scheme == "http" || u.scheme == "https", let h = u.host?.lowercased() else { return false }
+        if h == "127.0.0.1" || h == "localhost" || h.hasSuffix(".local") || h.hasSuffix(".localhost") { return false }
+        if isAsk(u.absoluteString) { return false }
+        if let skip = UserDefaults.standard.stringArray(forKey: "readerSkipHosts"), skip.contains(where: { h == $0 || h.hasSuffix("." + $0) }) { return false }
+        let q = (URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { $0.name.lowercased() }
+        if q.contains(where: { ["token", "code", "key", "reset"].contains($0) }) || u.path.lowercased().contains("reset") { return false }
+        return true
+    }
+    func loadSingle(_ u: URL) {
+        if bunMode, benchActive, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
             var c = URLComponents(string: "http://127.0.0.1:7777/")!
             c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
             tab.web.load(URLRequest(url: c.url!))
@@ -839,7 +860,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func startPreview(for u: URL, tab t: Tab) {
         dropPreview()
         let pv = PreviewWeb(target: u)
-        pv.onFallback = { [weak self] in self?.revealReal(t, markWebKit: false) }
+        let id = t.loadID
+        pv.onFallback = { [weak self] in t.fellBack = true; self?.revealReal(t, markWebKit: false) }
+        pv.onLoaded = { [weak self] in
+            guard let s = self, t.loadID == id, s.previewTab === t else { return }
+            t.bunMs = Int(Date().timeIntervalSince(t.t0) * 1000); t.shownLeg = "bun"
+            if t === s.tab { s.refreshChrome() }
+        }
         pv.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(pv)
         NSLayoutConstraint.activate([pv.leadingAnchor.constraint(equalTo: container.leadingAnchor), pv.trailingAnchor.constraint(equalTo: container.trailingAnchor),
@@ -847,8 +874,16 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         previewView = pv; previewTab = t
         t.web.alphaValue = 0
         if engineReady { pv.kick() }
-        let w = DispatchWorkItem { [weak self] in self?.revealReal(t, markWebKit: true) }
-        previewWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: w)
+        scheduleReveal(t, after: 2.5)
+    }
+    /// Without a reader answer the hidden page is shown after 2.5 s; with one, the preview stays until WebKit finishes (30 s cap).
+    func scheduleReveal(_ t: Tab, after: Double) {
+        previewWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let s = self, s.previewTab === t else { return }
+            if t.bunMs != nil && after < 30 { s.scheduleReveal(t, after: 30) } else { s.revealReal(t, markWebKit: true) }
+        }
+        previewWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: w)
     }
     func dropPreview() {
         previewWork?.cancel(); previewWork = nil
@@ -860,7 +895,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         guard previewTab === t else { return }
         previewWork?.cancel(); previewWork = nil
         let pv = previewView; previewView = nil; previewTab = nil
-        if markWebKit { t.fellBack = true }
+        if t.bunMs == nil { t.shownLeg = markWebKit ? "webkit" : "skeleton" }
         if t === tab { refreshChrome() }
         if reduceMotion || pv == nil { t.web.alphaValue = 1; pv?.removeFromSuperview(); return }
         NSAnimationContext.runAnimationGroup({ c in
@@ -878,9 +913,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     @objc func toggleEngine() {
         bunMode.toggle()
-        if bunMode && engine == nil { startEngine() }
-        load(URL(string: tab.shown.isEmpty || tab.shown == "about:blank" ? home.absoluteString : tab.shown)!)
-        ToastCenter.show(ToastSpec(body: bunMode ? "Engine: auto (Bun reader first)" : "Engine: WebKit only", id: "engine")); refreshChrome()
+        if bunMode && engine == nil { startEngine(); pollEngine() }
+        if !bunMode { dropPreview() }
+        // No reload: the mode applies to the next navigation (a reload would lose form state).
+        ToastCenter.show(ToastSpec(body: bunMode ? "Engine: parallel (Bun preview, then WebKit)" : "Engine: WebKit only", id: "engine")); refreshChrome()
     }
 
     // MARK: WKNavigationDelegate
@@ -911,6 +947,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         guard let t = owner(w) else { return }
         let ms = Int(Date().timeIntervalSince(t.t0) * 1000)
+        t.webkitMs = ms
         if previewTab === t { revealReal(t, markWebKit: true) }
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
@@ -928,6 +965,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if (e as NSError).code == NSURLErrorCancelled || (e as NSError).code == 102 { return }  // our own fallback cancel
         guard let t = owner(w) else { return }
         if benchActive { benchDone(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), err: e.localizedDescription); return }
+        t.webkitMs = nil
+        if previewTab === t, t.bunMs != nil {   // keep the reader copy rather than a blank error
+            previewWork?.cancel(); previewWork = nil
+            if t === tab { ToastCenter.show(ToastSpec(body: "Showing reader copy (page failed to load in WebKit)", id: "fallback")) }
+        }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
         if t === tab { statusBar.flash("error: \(e.localizedDescription)") ; window.title = "error" }
     }
@@ -936,7 +978,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let code = (e as NSError).code
         if code == NSURLErrorCancelled || code == 102 { return }
         fail(w, e)
-        if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { w.reload() } }
+        if bunMode && benchActive { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { w.reload() } }
     }
 
     // MARK: local-only stats (~/Library/Application Support/browser/stats.jsonl)
@@ -947,9 +989,17 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func record(_ t: Tab, ms: Int, error: String?) {
         if isAsk(t.shown) { return }   // Ask questions are never stored
-        var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": bunMode ? "bun" : "webkit", "url": t.shown, "ms": ms, "status": t.status]
+        let par = bunMode && !benchActive
+        var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": par ? "parallel" : (bunMode ? "bun" : "webkit"), "url": t.shown, "ms": ms, "status": t.status]
+        if par {
+            row["webkit_ms"] = error == nil ? ms : NSNull(); row["bun_ms"] = t.bunMs.map { $0 as Any } ?? NSNull()
+            row["fallback"] = t.fellBack; row["shown"] = t.shownLeg
+            if let b = t.bunMs { row["perceived_ms"] = min(b, ms) }
+            if let b = t.bunMs { stats.add(engine: "bun", ms: b, error: nil) }
+            stats.add(engine: "webkit", ms: ms, error: error)
+        } else { stats.add(engine: bunMode ? "bun" : "webkit", ms: ms, error: error) }
         if let e = error { row["error"] = e }
-        stats.add(engine: bunMode ? "bun" : "webkit", ms: ms, error: error); refreshChrome()
+        refreshChrome()
         guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
         line += "\n"
         if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
@@ -962,7 +1012,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         var recent: [String] = []
         for l in text.split(separator: "\n") {
             guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any] else { continue }
-            let e = o["engine"] as? String ?? "?", ms = o["ms"] as? Int ?? 0
+            var e = o["engine"] as? String ?? "?", ms = o["ms"] as? Int ?? 0
+            if e == "parallel" { e = "parallel (webkit)"; if let b = o["bun_ms"] as? Int { var bv = g["parallel (bun preview)"] ?? (0, 0, 0); bv.n += 1; bv.ms += b; g["parallel (bun preview)"] = bv } }
             let bad = o["error"] != nil || (o["status"] as? Int ?? 200) >= 400
             var v = g[e] ?? (0, 0, 0); v.n += 1; v.ms += ms; if bad { v.err += 1 }; g[e] = v
             recent.append("\(e) \(ms) ms \(bad ? "ERROR " : "")\(o["url"] as? String ?? "")")

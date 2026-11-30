@@ -94,7 +94,7 @@ final class StatsModel {
         for l in s.split(separator: "\n").suffix(200) {
             guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any], o["error"] == nil,
                   let e = o["engine"] as? String, let ms = o["ms"] as? Int else { continue }
-            push(e, ms)
+            if e == "parallel" { push("webkit", ms); if let b = o["bun_ms"] as? Int { push("bun", b) } } else { push(e, ms) }
         }
     }
     private func push(_ e: String, _ ms: Int) {
@@ -142,7 +142,7 @@ final class StatusBar: Surface {
     let engine = StatPill("", showDot: true), last = StatPill("last"), trackers = StatPill("trackers"), avg = StatPill("avg")
     let message = label("", size: 11, color: Theme.text3)
     let refresh = HoverButton(symbol: "arrow.clockwise", label: "Reload page", size: 11, box: 20)
-    private var args: (bun: Bool, fell: Bool, block: Bool) = (true, false, true)
+    private var args: (bun: Bool, fell: Bool, block: Bool, bunMs: Int?, wkMs: Int?) = (true, false, true, nil, nil)
     private var pageTitle = ""
     private var flashWork: DispatchWorkItem?
     lazy var hC: NSLayoutConstraint = heightAnchor.constraint(equalToConstant: Theme.statusH)
@@ -175,12 +175,17 @@ final class StatusBar: Surface {
     required init?(coder: NSCoder) { fatalError() }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    func update(bunMode: Bool, fellBack: Bool, blocking: Bool) { args = (bunMode, fellBack, blocking); render() }
+    func update(bunMode: Bool, fellBack: Bool, blocking: Bool, bunMs: Int? = nil, webkitMs: Int? = nil) { args = (bunMode, fellBack, blocking, bunMs, webkitMs); render() }
 
     func render() {
         let a = args
-        let name = a.bun ? (a.fell ? "bun→webkit" : "bun") : "webkit"
+        var name = "webkit"
+        if a.bun {
+            let b = a.bunMs.map { "\($0)ms" } ?? (a.fell ? "skipped" : (a.wkMs != nil ? "late" : "…")), w = a.wkMs.map { "\($0)ms" } ?? "…"
+            name = a.fell && a.bunMs == nil ? "bun skipped → webkit \(w)" : "bun \(b) → webkit \(w)"
+        } else if let w = a.wkMs { name = "webkit \(w)ms" }
         engine.value.stringValue = name
+        engine.value.toolTip = a.fell && a.bun ? "This page needs JavaScript; the reader was skipped" : nil
         if a.bun && !a.fell { engine.dot.fill = Theme.ok; engine.dot.stroke = nil }
         else if a.bun { engine.dot.fill = nil; engine.dot.stroke = Theme.warn; engine.dot.strokeWidth = 1.5 }
         else { engine.dot.fill = Theme.text3; engine.dot.stroke = nil }
@@ -194,8 +199,8 @@ final class StatusBar: Surface {
             last.value.setAccessibilityLabel("Last load \(ms) milliseconds")
         } else { last.value.stringValue = "–"; last.value.textColor = Theme.text3 }
         if !a.block { trackers.value.stringValue = "off"; trackers.value.textColor = Theme.text3 }
-        else { trackers.value.stringValue = "\(a.bun && !a.fell ? 0 : model.blocked) blocked"; trackers.value.textColor = Theme.text }
-        if let v = model.avg(engine: a.bun ? "bun" : "webkit") { avg.value.stringValue = "\(v) ms"; avg.value.textColor = Theme.text }
+        else { trackers.value.stringValue = "\(model.blocked) blocked"; trackers.value.textColor = Theme.text }
+        if let v = model.avg(engine: "webkit") { avg.value.stringValue = "\(v) ms"; avg.value.textColor = Theme.text }
         else { avg.value.stringValue = "–"; avg.value.textColor = Theme.text3 }
     }
 

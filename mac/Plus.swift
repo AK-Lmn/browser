@@ -372,7 +372,7 @@ final class PlusPopover: NSPopover {
         }
         strip.addArrangedSubview(tile("chart.bar.doc.horizontal", "Stats") { [weak self] in self?.performClose(nil); self?.app.showStats() })
         strip.addArrangedSubview(tile("pin", "Pin tab") { [weak self] in self?.performClose(nil); self?.app.togglePin() })
-        strip.addArrangedSubview(tile("bolt.horizontal", app.bunMode ? "Auto (Bun)" : "WebKit") { [weak self] in self?.performClose(nil); self?.app.toggleEngine() })
+        strip.addArrangedSubview(tile("bolt.horizontal", app.bunMode ? "Parallel" : "WebKit") { [weak self] in self?.performClose(nil); self?.app.toggleEngine() })
         let badge = Surface(); badge.radius = 11; badge.fill = dyn(0x000000, 0xFFFFFF, a: 0.10)
         let bl = label("No account", size: 11, weight: .semibold, color: Theme.text2)
         badge.addSubview(bl)
