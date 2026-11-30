@@ -15,7 +15,11 @@ Bun.serve({
     let base: URL
     try { base = new URL(target) } catch { return new Response("bad url", { status: 400 }) }
     if (!/^https?:$/.test(base.protocol)) return new Response("http(s) only", { status: 400 })
-    const up = await fetch(base, { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, redirect: "follow" })
+    const page = (msg: string, status: number) => new Response(`<!doctype html><meta charset=utf-8>${STYLE}<h1>Cannot open page</h1><p>${msg.replace(/</g, "&lt;")}</p><p><a href="${base.href}">${base.href.replace(/</g, "&lt;")}</a></p>`, { status, headers: { "content-type": "text/html; charset=utf-8" } })
+    let up: Response
+    try { up = await fetch(base, { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(15000) }) }
+    catch (e) { console.error("fetch failed:", base.href, String(e)); return page("Could not reach this site: " + String(e).replace(/^.*?: /, ""), 502) }
+    if (!(up.headers.get("content-type") ?? "").includes("html")) return page("Not an HTML page (" + (up.headers.get("content-type") ?? "unknown type") + "). Use WebKit mode (⌘E).", 415)
     const finalUrl = new URL(up.url)
     const abs = (v: string) => { try { return new URL(v, finalUrl).href } catch { return "" } }
     const rw = new HTMLRewriter()
