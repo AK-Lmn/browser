@@ -227,6 +227,6 @@ final class TrackerCounter: NSObject, WKScriptMessageHandler {
     }
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let n = m.body as? Int, let a = app, a.blocking, a.tabs.indices.contains(a.cur), m.webView === a.tab.web else { return }
-        a.stats.bumpBlocked(n)
+        a.stats.bumpBlocked(n); a.blockedCounter.bump(by: n)
     }
 }

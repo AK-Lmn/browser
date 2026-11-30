@@ -55,6 +55,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var toolbar = PageToolbar(url: bar)
     lazy var palette = PaletteView()
     let counter = TrackerCounter()
+    lazy var blockedCounter = BlockedCounter(file: statsURL.deletingLastPathComponent().appendingPathComponent("blocked.json"))
+    lazy var plus = PlusPopover(app: self)
+    var plusBtn: NSButton!
     var tipScheduled = false
     let table = NSTableView()
     let tint = TintView()
@@ -174,9 +177,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let chev = fbtn("chevron.down", #selector(spaceMenu(_:)))
         dots.translatesAutoresizingMaskIntoConstraints = false
         dots.onSelect = { [weak self] i in self?.switchSpace(i) }
-        footer.addSubview(lib); footer.addSubview(dots); footer.addSubview(chev)
+        let pb = fbtn("plus.circle", #selector(togglePlus)); pb.setAccessibilityLabel("Quick panel"); pb.toolTip = "Quick panel (\u{2318}J)"; plusBtn = pb
+        footer.addSubview(lib); footer.addSubview(pb); footer.addSubview(dots); footer.addSubview(chev)
         NSLayoutConstraint.activate([
             lib.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), lib.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            pb.leadingAnchor.constraint(equalTo: lib.trailingAnchor, constant: 10), pb.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
             chev.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -16), chev.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
             dots.centerXAnchor.constraint(equalTo: footer.centerXAnchor), dots.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
             dots.heightAnchor.constraint(equalToConstant: 16),
@@ -277,9 +282,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let w = DispatchWorkItem { [weak self] in self?.saveNow() }
         saveWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
     }
+    func isAsk(_ s: String) -> Bool { if let c = URLComponents(string: s), c.host == "chat.flisk.si", c.queryItems?.contains(where: { $0.name == "q" }) == true { return true }; return false }
     func saveNow() {
         if benchActive || spaces.isEmpty { return }
-        let saved = tabs.filter { tabURL($0).hasPrefix("http") }
+        let saved = tabs.filter { tabURL($0).hasPrefix("http") && !isAsk(tabURL($0)) }
         let ids = Set(saved.map { $0.id })
         let tabRows: [[String: Any]] = saved.map { t in
             ["id": t.id.uuidString, "url": tabURL(t), "title": t.title, "pinnedURL": t.pinnedURL?.absoluteString ?? NSNull()] }
@@ -372,6 +378,40 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         ToastCenter.show(ToastSpec(body: t.pinned ? "Pinned" : "Unpinned", id: "pin"))
     }
     func setStatus(_ t: String) { statusBar.flash(t); window.title = t }
+    // MARK: "+" quick panel
+    @objc func togglePlus() {
+        if plus.isShown { plus.performClose(nil); return }
+        if !sideShown { toggleSidebar() }
+        plus.reload()
+        plus.show(relativeTo: plusBtn.bounds, of: plusBtn, preferredEdge: .maxY)
+        DispatchQueue.main.async { self.plus.focusAsk() }
+        if let out = ProcessInfo.processInfo.environment["PLUS_SNAP"], let v = plus.contentViewController?.view {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)) }
+            }
+        }
+    }
+    func openAsk(_ q: String) {
+        let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.contains("://") || (!t.contains(" ") && t.contains(".")) { addTab(url: resolve(t)); return }
+        if let u = AskComposer.askURL(t) { addTab(url: u) }
+    }
+    func openChip(_ base: String, _ q: String) {
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
+        switch base {
+        case "site": if q.isEmpty { focusBar() } else { addTab(url: resolve(q)) }
+        case "weather": addTab(url: URL(string: searchTemplate + "weather" + (q.isEmpty ? "" : "+" + enc(q))))
+        default: addTab(url: URL(string: q.isEmpty ? base : base + "?q=" + enc(q)))
+        }
+    }
+    @objc func showMCP() {
+        let script = URL(fileURLWithPath: (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/mcp.ts").standardized.path
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
+        let cfg = "{\"mcpServers\":{\"browser\":{\"command\":\"bun\",\"args\":[\"\(script)\"]}}}"
+        let h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem;max-width:42rem'><h2>MCP server</h2><p>Tools: search, fetch_page, browser_stats, open_in_browser.</p><p>Add to your agent's MCP config:</p><pre style='background:#8882;padding:1rem;border-radius:8px;white-space:pre-wrap'>\(esc(cfg))</pre><p>Open a page in this browser from an agent: <code>flisk-browser://open?url=https%3A%2F%2Fexample.com</code></p>"
+        addTab(url: nil); tab.title = "MCP server"; reloadSidebar()
+        tab.web.loadHTMLString(h, baseURL: nil)
+    }
     @objc func showTips() { TipModal.show(in: window.contentView!) }
     var paletteFromBar = false
     @objc func showPalette() {
@@ -430,6 +470,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Pin / Unpin Tab", #selector(togglePin), "d")
         item(tm, "New Folder", #selector(newFolderCmd), "n", [.command, .shift])
         item(tm, "Command Palette", #selector(showPalette), "k")
+        item(tm, "Quick Panel", #selector(togglePlus), "j")
         item(tm, "Show Tips", #selector(showTips), "")
         item(tm, "Focus Command Bar", #selector(focusBar), "l")
         item(tm, "Back", #selector(goBack), "[")
@@ -805,6 +846,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         return d.appendingPathComponent("stats.jsonl")
     }
     func record(_ t: Tab, ms: Int, error: String?) {
+        if isAsk(t.shown) { return }   // Ask questions are never stored
         var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": bunMode ? "bun" : "webkit", "url": t.shown, "ms": ms, "status": t.status]
         if let e = error { row["error"] = e }
         stats.add(engine: bunMode ? "bun" : "webkit", ms: ms, error: error); refreshChrome()
