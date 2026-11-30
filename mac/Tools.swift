@@ -48,6 +48,7 @@ final class ToolsPopover: NSPopover {
         stack.addArrangedSubview(line)
         NSLayoutConstraint.activate([line.heightAnchor.constraint(equalToConstant: 1), line.widthAnchor.constraint(equalTo: stack.widthAnchor)])
         row("rectangle.split.3x1", L("tools.layout"), L("tools.layout_sub", ["id": a.curLayout.rawValue, "title": a.curLayout.spec.title]), "\u{21E7}\u{2318}L") { a.showChooser() }
+        row("clock", L("tools.auto"), App.autoOn ? L("tools.auto_on") : L("tools.auto_off"), "") { a.toggleAutoLayout() }
         let li = Localizer.shared.info
         row("globe", L("tools.language"), li.map { L("tools.language_sub", ["native": $0.native, "name": $0.name]) } ?? "English", "") { a.showLanguage() }
     }

@@ -1,6 +1,6 @@
 import Cocoa
 
-// Layouts A to G: which panes (browser, terminal, side chat) are visible and where.
+// Layouts A to I: which panes (browser, terminal, side chat) are visible and where.
 // The browser pane is always in the view tree, so switching layouts never tears down a tab.
 // Terminal and chat are created lazily and kept alive when hidden. Everything here is local UI;
 // only the side chat (once opened) talks to the network.
@@ -9,7 +9,12 @@ enum Pane: String { case browser, terminal, chat }
 enum Side { case left, right, bottom }
 
 enum LayoutID: String, CaseIterable {
-    case A, B, C, D, E, F, G
+    case A, B, C, D, E, F, G, H, I
+    /// Home-row key that switches to this layout with cmd+opt (plain cmd+A/S/D/F/G are Select All, Sidebar, Pin, Find...).
+    /// Layouts are keyed in order: A S D F G H J K L.
+    var key: String { String(Array("ASDFGHJKL")[LayoutID.allCases.firstIndex(of: self)!]) }
+    var shortcut: String { "\u{2325}\u{2318}" + key }
+    static func forKey(_ k: String) -> LayoutID? { allCases.first { $0.key == k.uppercased() } }
     var spec: LayoutSpec {
         switch self {
         case .A: return LayoutSpec(id: self, title: L("layout.A.title"), blurb: L("layout.A.blurb"), term: nil, chat: nil, sidebar: true)
@@ -19,6 +24,8 @@ enum LayoutID: String, CaseIterable {
         case .E: return LayoutSpec(id: self, title: L("layout.E.title"), blurb: L("layout.E.blurb"), term: .left, chat: nil, sidebar: true)
         case .F: return LayoutSpec(id: self, title: L("layout.F.title"), blurb: L("layout.F.blurb"), term: nil, chat: .left, sidebar: true)
         case .G: return LayoutSpec(id: self, title: L("layout.G.title"), blurb: L("layout.G.blurb"), term: nil, chat: nil, sidebar: false)
+        case .H: return LayoutSpec(id: self, title: L("layout.H.title"), blurb: L("layout.H.blurb"), term: nil, chat: nil, sidebar: true, split: true)
+        case .I: return LayoutSpec(id: self, title: L("layout.I.title"), blurb: L("layout.I.blurb"), term: nil, chat: nil, sidebar: false, media: true)
         }
     }
     /// Closest named layout for a set of visible panes (used by the Tools menu and cmd+J / cmd+;).
@@ -30,8 +37,25 @@ enum LayoutID: String, CaseIterable {
 struct LayoutSpec {
     let id: LayoutID, title: String, blurb: String
     let term: Side?, chat: Side?, sidebar: Bool
+    var split = false   // two pages side by side (Mail + News)
+    var media = false   // one big page for video and music, minimal chrome
     var hasTerminal: Bool { term != nil }
     var hasChat: Bool { chat != nil }
+}
+
+/// Time-of-day slots (local clock). Pure: the same hour and minute always give the same slot.
+/// 06:00-11:00 morning (Mail + News), 12:00-13:30 lunch (Media), 19:00-06:00 night (Browser + Terminal); otherwise none.
+enum AutoSlot: String {
+    case morning, lunch, night, none
+    static func at(hour: Int, minute: Int) -> AutoSlot {
+        let m = hour * 60 + minute
+        if m >= 19 * 60 || m < 6 * 60 { return .night }
+        if m >= 6 * 60 && m < 11 * 60 { return .morning }
+        if m >= 12 * 60 && m < 13 * 60 + 30 { return .lunch }
+        return .none
+    }
+    var layout: LayoutID? { switch self { case .morning: return .H; case .lunch: return .I; case .night: return .B; case .none: return nil } }
+    var name: String { L("auto.slot." + rawValue) }
 }
 
 // MARK: App integration
@@ -47,11 +71,12 @@ extension App {
         let was = curLayout, spec = id.spec
         curLayout = id
         if ProcessInfo.processInfo.environment["BROWSER_DEMO"] == nil { UserDefaults.standard.set(id.rawValue, forKey: App.layoutKey) }   // demo launches never change the saved layout
-        // sidebar + status bar: only the Focus layout hides them, and leaving Focus restores them
-        if id == .G && was != .G { sidebarBeforeFocus = sideShown; if sideShown { toggleSidebar() } }
-        else if id != .G && was == .G && sidebarBeforeFocus && !sideShown { toggleSidebar() }
-        statusBar.isHidden = id == .G
-        statusBar.hC.constant = id == .G ? 0 : Theme.statusH
+        // sidebar + status bar: only the layouts without a sidebar (Focus, Media) hide them, and leaving them restores them
+        let hide = !spec.sidebar, wasHidden = !was.spec.sidebar
+        if hide && !wasHidden { sidebarBeforeFocus = sideShown; if sideShown { toggleSidebar() } }
+        else if !hide && wasHidden && sidebarBeforeFocus && !sideShown { toggleSidebar() }
+        statusBar.isHidden = hide
+        statusBar.hC.constant = hide ? 0 : Theme.statusH
 
         term.setDock(spec.term == .left ? .left : .bottom)
         chat.isHidden = !spec.hasChat
@@ -65,6 +90,8 @@ extension App {
         } else { chat.sizeC.constant = 0 }
         term.setVisible(spec.hasTerminal)
         root.layoutSubtreeIfNeeded()
+        prepareTabs(for: id)
+        arrangeSplit()
         refreshChrome()
         // focus: the pane the layout is about
         if spec.chat == .left { chat.focus() }
@@ -102,6 +129,110 @@ extension App {
         }
         return c.map { $0 }
     }
+
+    // MARK: tabs a layout needs, split view
+
+    static let mailURL = "https://mail.google.com/", newsURL = "https://news.ycombinator.com/", mediaURL = "https://www.youtube.com/"
+    private func hostMatches(_ t: Tab, _ host: String) -> Bool {
+        guard let h = URL(string: tabURL(t))?.host?.lowercased() else { return false }
+        return h == host || h.hasSuffix("." + host)
+    }
+    /// A tab for `url` in this space: reuses one on the same host, otherwise adds it (loaded when first shown).
+    @discardableResult private func ensureTab(_ url: String, pinned: Bool) -> Tab? {
+        guard let u = URL(string: url), let host = u.host else { return nil }
+        let t: Tab
+        if let found = visible.first(where: { hostMatches($0, host) }) { t = found }
+        else {
+            t = makeTab(space: curSpace.id); t.pending = u; t.shown = url; t.title = host
+            tabs.append(t)
+        }
+        if pinned && !t.pinned { t.pinned = true; t.pinnedURL = u; t.folder = nil }
+        return t
+    }
+    /// Mail + News pins both sites and shows mail; Media opens a video site when none is open.
+    func prepareTabs(for id: LayoutID) {
+        guard !tabs.isEmpty else { return }   // at launch the tabs come later (see finishLaunchLayout)
+        switch id {
+        case .H:
+            let mail = ensureTab(App.mailURL, pinned: true), news = ensureTab(App.newsURL, pinned: true)
+            reloadSidebar(); save()
+            if !(hostMatches(tab, "mail.google.com") || hostMatches(tab, "news.ycombinator.com")), let m = mail, let i = idx(m.id) { show(i) }
+            _ = news
+        case .I:
+            let known = ["youtube.com", "music.youtube.com", "open.spotify.com", "spotify.com"]
+            if !known.contains(where: { hostMatches(tab, $0) }) {
+                if let t = visible.first(where: { t in known.contains { hostMatches(t, $0) } }), let i = idx(t.id) { show(i) }
+                else { addTab(url: URL(string: App.mediaURL)) }
+            }
+        default: break
+        }
+    }
+    /// The page shown next to the current one in a split layout: news, or mail when news is the current page.
+    private func splitCompanion() -> Tab? {
+        guard curLayout.spec.split, deviceStage == nil, tabs.indices.contains(cur) else { return nil }
+        for h in ["news.ycombinator.com", "mail.google.com"] { if let t = visible.first(where: { $0 !== tab && hostMatches($0, h) }) { return t } }
+        return nil
+    }
+    /// Lays the current page and its companion side by side in the container, or restores the single page.
+    func arrangeSplit() {
+        guard tabs.indices.contains(cur) else { return }
+        let comp = splitCompanion()
+        if let old = splitTab, old !== comp { old.webIfLoaded?.removeFromSuperview(); splitTab = nil }
+        guard deviceStage == nil else { return }
+        guard let c = comp else { tab.web.frame = container.bounds; return }
+        if let u = c.pending {
+            c.pending = nil; c.t0 = Date()
+            if let st = c.savedState { c.savedState = nil; c.web.interactionState = st } else { c.web.load(URLRequest(url: u)) }
+        }
+        let b = container.bounds, w = (b.width * 0.58).rounded()
+        tab.web.frame = NSRect(x: 0, y: 0, width: w - 1, height: b.height)
+        c.web.frame = NSRect(x: w, y: 0, width: b.width - w, height: b.height)
+        if c.web.superview !== container { container.addSubview(c.web) }
+        splitTab = c
+    }
+
+    // MARK: switching: shortcuts, toast, time-of-day auto layout
+
+    /// Manual switch (shortcut, menu, chooser). An auto switch only happens when the time slot changes, so a manual
+    /// switch holds until the next slot.
+    func switchLayout(_ id: LayoutID, auto: AutoSlot? = nil) {
+        applyLayout(id)
+        let t = auto.map { L("toast.layout_auto", ["key": id.key, "title": id.spec.title, "slot": $0.name]) } ?? L("toast.layout", ["key": id.key, "title": id.spec.title])
+        ToastCenter.show(ToastSpec(body: t, id: "layout"))
+    }
+    @objc func pickLayout(_ s: NSMenuItem) { if LayoutID.allCases.indices.contains(s.tag) { switchLayout(LayoutID.allCases[s.tag]) } }
+
+    static let autoKey = "layout.auto"
+    static var autoOn: Bool { UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true }
+    /// BROWSER_HOUR=<0-23> pins the clock for testing.
+    static func clock() -> (hour: Int, minute: Int) {
+        if let h = ProcessInfo.processInfo.environment["BROWSER_HOUR"].flatMap({ Int($0) }), (0..<24).contains(h) { return (h, 0) }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return (c.hour ?? 12, c.minute ?? 0)
+    }
+    @objc func toggleAutoLayout() {
+        UserDefaults.standard.set(!App.autoOn, forKey: App.autoKey)
+        ToastCenter.show(ToastSpec(body: L(App.autoOn ? "toast.auto.on" : "toast.auto.off"), id: "auto"))
+        buildMenu(); lastSlot = nil; autoTick()   // turning it on applies the current slot at once
+        toolsPop.reload()
+    }
+    /// Runs at launch and every 30 s: applies the layout of a slot once, when the slot changes.
+    func autoTick() {
+        let c = App.clock(), slot = AutoSlot.at(hour: c.hour, minute: c.minute)
+        guard slot != lastSlot else { return }
+        lastSlot = slot
+        guard App.autoOn, let id = slot.layout, id != curLayout else { return }
+        switchLayout(id, auto: slot)
+    }
+    func startAutoLayout() {
+        let env = ProcessInfo.processInfo.environment
+        let pinned = env["BROWSER_LAYOUT"] != nil || env["BROWSER_DEMO"] != nil
+        if !pinned || env["BROWSER_HOUR"] != nil { autoTick() } else { lastSlot = AutoSlot.at(hour: App.clock().hour, minute: App.clock().minute) }
+        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.autoTick() }
+        t.tolerance = 5; RunLoop.main.add(t, forMode: .common); autoTimer = t
+    }
+    /// After the tabs exist at launch: pages the restored layout needs.
+    func finishLaunchLayout() { prepareTabs(for: curLayout); arrangeSplit() }
 
     func setPane(_ p: Pane, on: Bool) {
         var t = visibleTerminal, ch = visibleChat
@@ -168,7 +299,19 @@ final class LayoutThumb: NSView {
             if s == .left { let w = main.width * 0.45; termR = NSRect(x: main.minX, y: main.minY, width: w, height: main.height); main = NSRect(x: main.minX + w + g, y: main.minY, width: main.width - w - g, height: main.height) }
             else { let h = main.height * 0.34; termR = NSRect(x: main.minX, y: main.maxY - h, width: main.width, height: h); main.size.height -= h + g }
         }
+        if spec.split {   // two pages side by side
+            let w = (main.width - g) * 0.58, second = NSRect(x: main.minX + w + g, y: main.minY, width: main.width - w - g, height: main.height)
+            main.size.width = w
+            rr(second, 4, dyn(0xFFFFFF, 0x4A4A4A))
+            rr(NSRect(x: second.minX + 4, y: second.minY + 4, width: min(16, second.width - 8), height: 3), 1.5, Theme.text3)
+            rr(NSRect(x: second.minX + 4, y: second.minY + 11, width: second.width - 8, height: 3), 1.5, Theme.text3.withAlphaComponent(0.5))
+        }
         rr(main, 4, dyn(0xFFFFFF, 0x4A4A4A))
+        if spec.media {   // a play button on a big page
+            let c = NSPoint(x: main.midX, y: main.midY)
+            let tri = NSBezierPath(); tri.move(to: NSPoint(x: c.x - 5, y: c.y - 7)); tri.line(to: NSPoint(x: c.x - 5, y: c.y + 7)); tri.line(to: NSPoint(x: c.x + 7, y: c.y)); tri.close()
+            NSColor.systemRed.setFill(); tri.fill()
+        }
         rr(NSRect(x: main.minX + 4, y: main.minY + 4, width: min(24, main.width - 8), height: 3), 1.5, Theme.text3)
         if let t = termR {
             rr(t, 4, NSColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: 1))
@@ -193,7 +336,7 @@ final class LayoutCard: Surface {
         super.init()
         radius = 12; stroke = Theme.cardBorder
         let thumb = LayoutThumb(s)
-        let badge = Keycap(s.id.rawValue, size: 13, h: 24)
+        let badge = Keycap(s.id.shortcut, size: 13, h: 24)
         badge.translatesAutoresizingMaskIntoConstraints = false
         let t = label(s.title, size: 13, weight: .semibold); t.alignment = .center
         let b = label(s.blurb, size: 11, color: Theme.text2); b.alignment = .center
@@ -206,7 +349,7 @@ final class LayoutCard: Surface {
             b.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 1), b.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6), b.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             widthAnchor.constraint(equalToConstant: 156), heightAnchor.constraint(equalToConstant: 170),
         ])
-        setAccessibilityRole(.button); setAccessibilityLabel(L("layout.card_ax", ["id": s.id.rawValue, "title": s.title]))
+        setAccessibilityRole(.button); setAccessibilityLabel(L("layout.card_ax", ["id": s.id.key, "title": s.title]))
     }
     required init?(coder: NSCoder) { fatalError() }
     override func updateTrackingAreas() {
@@ -229,6 +372,7 @@ final class LayoutChooser: Surface {
     private var onDone: (() -> Void)?
     private weak var cardView: NSView?
     private var firstRun = false
+    static let cols = 5
 
     static func show(in root: NSView, app: App, done: (() -> Void)? = nil) {
         guard current == nil else { return }
@@ -254,7 +398,7 @@ final class LayoutChooser: Surface {
         addSubview(card); card.addSubview(body); card.addSubview(ring)
         NSLayoutConstraint.activate([
             card.centerXAnchor.constraint(equalTo: centerXAnchor), card.centerYAnchor.constraint(equalTo: centerYAnchor),
-            card.widthAnchor.constraint(equalToConstant: 760), card.heightAnchor.constraint(equalToConstant: 520),
+            card.widthAnchor.constraint(equalToConstant: 900), card.heightAnchor.constraint(equalToConstant: 540),
         ])
         for v in [body, ring] { NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: card.leadingAnchor), v.trailingAnchor.constraint(equalTo: card.trailingAnchor),
                                                               v.topAnchor.constraint(equalTo: card.topAnchor), v.bottomAnchor.constraint(equalTo: card.bottomAnchor)]) }
@@ -273,7 +417,7 @@ final class LayoutChooser: Surface {
             c.onPick = { [weak self] id in self?.choose(id) }
             c.onHover = { [weak self] id in self?.setHi(all.firstIndex(of: id) ?? 0) }
             cards.append(c); body.addSubview(c)
-            let col = i % 4, row = i / 4
+            let col = i % LayoutChooser.cols, row = i / LayoutChooser.cols
             NSLayoutConstraint.activate([
                 c.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 28 + CGFloat(col) * (156 + gx)),
                 c.topAnchor.constraint(equalTo: body.topAnchor, constant: 88 + CGFloat(row) * (170 + gy)),
@@ -282,10 +426,14 @@ final class LayoutChooser: Surface {
         let check = NSButton(checkboxWithTitle: L("layout.every_launch"), target: self, action: #selector(toggleLaunch(_:)))
         check.state = UserDefaults.standard.bool(forKey: App.showOnLaunchKey) ? .on : .off
         check.translatesAutoresizingMaskIntoConstraints = false
+        let auto = NSButton(checkboxWithTitle: L("layout.auto"), target: self, action: #selector(toggleAuto(_:)))
+        auto.state = App.autoOn ? .on : .off
+        auto.translatesAutoresizingMaskIntoConstraints = false
         let foot = label(L("layout.foot"), size: 12, color: Theme.text3)
-        body.addSubview(check); body.addSubview(foot)
+        body.addSubview(check); body.addSubview(auto); body.addSubview(foot)
         NSLayoutConstraint.activate([
             check.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 28), check.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -20),
+            auto.leadingAnchor.constraint(equalTo: check.trailingAnchor, constant: 20), auto.centerYAnchor.constraint(equalTo: check.centerYAnchor),
             foot.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -28), foot.centerYAnchor.constraint(equalTo: check.centerYAnchor),
         ])
         setHi(hi)
@@ -298,9 +446,13 @@ final class LayoutChooser: Surface {
         UserDefaults.standard.set(b.state == .on, forKey: App.showOnLaunchKey)
         window?.makeFirstResponder(self)
     }
+    @objc private func toggleAuto(_ b: NSButton) {
+        if (b.state == .on) != App.autoOn { app?.toggleAutoLayout() }
+        window?.makeFirstResponder(self)
+    }
     private func choose(_ id: LayoutID) {
         UserDefaults.standard.set(true, forKey: App.chosenKey)
-        app?.applyLayout(id)
+        app?.switchLayout(id)
         dismiss()
     }
     override func keyDown(with e: NSEvent) {
@@ -312,12 +464,12 @@ final class LayoutChooser: Surface {
         case 36, 76: choose(all[hi]); return
         case 123: setHi(hi - 1); return
         case 124: setHi(hi + 1); return
-        case 125: setHi(hi + 4 < all.count ? hi + 4 : hi); return
-        case 126: setHi(hi - 4 >= 0 ? hi - 4 : hi); return
+        case 125: setHi(hi + LayoutChooser.cols < all.count ? hi + LayoutChooser.cols : hi); return
+        case 126: setHi(hi - LayoutChooser.cols >= 0 ? hi - LayoutChooser.cols : hi); return
         default: break
         }
         if let ch = e.charactersIgnoringModifiers?.lowercased(), ch.count == 1 {
-            if let i = Array("abcdefg").firstIndex(of: Character(ch)) { choose(all[i]); return }
+            if let l = LayoutID.forKey(ch) { choose(l); return }
             if let n = Int(ch), n >= 1, n <= all.count { choose(all[n - 1]); return }
         }
         super.keyDown(with: e)

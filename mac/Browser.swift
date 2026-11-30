@@ -121,6 +121,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var engineExit: String?
     var awakeTimer: Timer?
     var curLayout = LayoutID.A
+    var autoTimer: Timer?, lastSlot: AutoSlot?, splitTab: Tab?
     var layoutC: [NSLayoutConstraint] = []
     var rootView: NSView!
     var sidebarBeforeFocus = true
@@ -265,6 +266,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         ])
 
         container.radius = 14; container.clips = true
+        container.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: .main) { [weak self] _ in self?.arrangeSplit() }
         container.stroke = .separatorColor; container.strokeWidth = 0.5
         container.fill = .textBackgroundColor
 
@@ -330,6 +333,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 self.pollEngine()
                 if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
                 for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
+                self.startAutoLayout(); self.finishLaunchLayout()
                 if let demo = ProcessInfo.processInfo.environment["BROWSER_DEMO"] {   // debug: open a UI state at launch
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                         NSApp.activate(ignoringOtherApps: true); self.window.makeKeyAndOrderFront(nil)   // transient popovers close if the app is not active
@@ -616,6 +620,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.sim"), #selector(openInSimulator), "i", [.command, .shift])
         item(tlm, L("menu.tasks"), #selector(showStats), "")
         item(tlm, L("menu.layout"), #selector(showChooser), "l", [.command, .shift])
+        for (n, id) in LayoutID.allCases.enumerated() { item(tlm, L("menu.layout_pick", ["id": id.key, "title": id.spec.title]), #selector(pickLayout(_:)), id.key.lowercased(), [.command, .option], tag: n) }
+        let autoMenu = NSMenuItem(title: L("menu.auto_layout"), action: #selector(toggleAutoLayout), keyEquivalent: ""); autoMenu.target = self
+        autoMenu.state = App.autoOn ? .on : .off; tlm.addItem(autoMenu)
         item(tlm, L("menu.ports"), #selector(togglePorts), "p", [.command, .shift])
         item(tlm, L("menu.resources"), #selector(toggleResources), "m", [.command, .shift])
         item(tlm, L("menu.connections"), #selector(toggleConnections), "c", [.command, .shift])
@@ -660,7 +667,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         deviceStage = nil
         tab.web.frame = container.bounds
         container.addSubview(tab.web)
-        if tab.device.on { applyDevice() } else { tab.web.customUserAgent = nil }
+        splitTab = nil
+        if tab.device.on { applyDevice() } else { tab.web.customUserAgent = nil; arrangeSplit() }
         bar.stringValue = tab.shown
         reloadSidebar()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
