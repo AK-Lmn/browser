@@ -79,6 +79,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var cur = 0
     var bunMode = false
     var engine: Process?
+    lazy var term = TerminalPane(app: self)
     var tab: Tab { tabs[cur] }
 
     // MARK: speed: tracker blocking (WebKit content rules), DNS prewarm
@@ -177,7 +178,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let chev = fbtn("chevron.down", #selector(spaceMenu(_:)))
         dots.translatesAutoresizingMaskIntoConstraints = false
         dots.onSelect = { [weak self] i in self?.switchSpace(i) }
-        let pb = fbtn("plus.circle", #selector(togglePlus)); pb.setAccessibilityLabel("Quick panel"); pb.toolTip = "Quick panel (\u{2318}J)"; plusBtn = pb
+        let pb = fbtn("plus.circle", #selector(togglePlus)); pb.setAccessibilityLabel("Quick panel"); pb.toolTip = "Quick panel (\u{21E7}\u{2318}J)"; plusBtn = pb
         footer.addSubview(lib); footer.addSubview(pb); footer.addSubview(dots); footer.addSubview(chev)
         NSLayoutConstraint.activate([
             lib.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), lib.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
@@ -232,7 +233,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if s.paletteFromBar { s.focusBar() } else if s.tabs.indices.contains(s.cur) { s.window.makeFirstResponder(s.tab.web) }
         }
 
-        root.addSubview(side); root.addSubview(container); root.addSubview(toolbar); root.addSubview(statusBar)
+        root.addSubview(side); root.addSubview(container); root.addSubview(toolbar); root.addSubview(statusBar); root.addSubview(term)
         NSLayoutConstraint.activate([
             side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             side.topAnchor.constraint(equalTo: root.topAnchor),
@@ -244,7 +245,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             container.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             container.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             container.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-            container.bottomAnchor.constraint(equalTo: statusBar.topAnchor, constant: -8),
+            term.leadingAnchor.constraint(equalTo: side.trailingAnchor), term.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            term.bottomAnchor.constraint(equalTo: statusBar.topAnchor, constant: -8),
+            container.bottomAnchor.constraint(equalTo: term.topAnchor),
         ])
         ToastCenter.host = root; ToastCenter.statusBar = statusBar
         refreshChrome()
@@ -260,6 +263,18 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
                     for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
+                }
+                if let demo = ProcessInfo.processInfo.environment["BROWSER_DEMO"] {   // debug: open a UI state at launch
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        switch demo {
+                        case "palette": self.showPalette()
+                        case "plus": self.togglePlus()
+                        case "tip": self.showTips()
+                        case "toast": ToastCenter.show(ToastSpec(body: "Demo toast", id: "demo"))
+                        case "terminal": self.term.show()
+                        default: break   // layouts, sidechat: not built yet
+                        }
+                    }
                 }
             }
         }
@@ -412,6 +427,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         addTab(url: nil); tab.title = "MCP server"; reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }
+    @objc func toggleTerminal() { term.toggle() }
     @objc func showTips() { TipModal.show(in: window.contentView!) }
     var paletteFromBar = false
     @objc func showPalette() {
@@ -444,6 +460,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("reload", "Reload", "arrow.clockwise", "⌘R") { [weak self] in self?.reloadPage() }
         cmd("addr", "Focus Address Bar", "link", "⌘L") { [weak self] in self?.focusBar() }
         cmd("sidebar", "Toggle Sidebar", "sidebar.left", "⌘S") { [weak self] in self?.toggleSidebar() }
+        cmd("terminal", "Terminal", "terminal", "⌘J", "Shell in a pane at the bottom", ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
         cmd("tips", "Show Tips", "lightbulb", nil) { [weak self] in self?.showTips() }
         if !q.isEmpty {
             let u = resolve(q)
@@ -470,7 +487,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Pin / Unpin Tab", #selector(togglePin), "d")
         item(tm, "New Folder", #selector(newFolderCmd), "n", [.command, .shift])
         item(tm, "Command Palette", #selector(showPalette), "k")
-        item(tm, "Quick Panel", #selector(togglePlus), "j")
+        item(tm, "Quick Panel", #selector(togglePlus), "j", [.command, .shift])
+        item(tm, "Toggle Terminal", #selector(toggleTerminal), "j")
         item(tm, "Show Tips", #selector(showTips), "")
         item(tm, "Focus Command Bar", #selector(focusBar), "l")
         item(tm, "Back", #selector(goBack), "[")
@@ -926,7 +944,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.terminate(nil)
     }
 
-    func applicationWillTerminate(_ n: Notification) { saveNow(); engine?.terminate() }
+    func applicationWillTerminate(_ n: Notification) { saveNow(); engine?.terminate(); term.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 

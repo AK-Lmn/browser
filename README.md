@@ -36,3 +36,20 @@ One small static binary that can fetch a page, run its JavaScript, and dump it a
 ## MCP server
 
 `engine/mcp.ts` is a zero-dependency MCP server (stdio). Tools: `fetch_page`, `search` (search.flisk.si), `open_in_browser` (opens a tab in the Mac app via the `flisk-browser://` URL scheme), `browser_stats`. Smoke test: `./mcp-test.sh`. Add to Claude Code: `claude mcp add browser -- bun /path/to/browser/engine/mcp.ts` (or run `claude` in this repo; `.mcp.json` is included).
+
+## Terminal pane (cmd+J)
+
+A shell in a pane at the bottom of the page card. Cmd+J toggles it (the shell stays alive while hidden; drag the top edge to resize, height is remembered). The Quick Panel moved to shift+cmd+J. Also in the cmd+K palette as "Terminal".
+
+How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs your login shell. The app talks to it over the child's stdin/stdout (base64 NDJSON) and relays to xterm.js in a private WKWebView loaded from `engine/vendor/term.html`. Needs Bun with pty support (1.3+). Closing the app (or a crash/kill -9) closes the pipe, and `term.ts` then kills the shell's process group.
+
+Security notes:
+- No listening port, no WebSocket, no token. We chose the pipe design over a localhost socket on purpose: a socket is reachable from any web page (CORS does not apply to WebSockets, loopback can be port-scanned, DNS rebinding), a pipe is not.
+- The terminal web view has its own configuration: non-persistent data store, no tracker rules, a single script handler (`term`) that only accepts messages from the main frame of the local page. Tab web views never see it.
+- It cancels every navigation except its own local page; links printed by the shell open in a normal tab (http/https only). Output goes through `term.write`, never innerHTML; the page has a strict CSP.
+- Child env drops `TERM_TOKEN`, `BENCH`, `BROWSER_DEMO`. `term.ts` never logs keystrokes or output. The shell runs as you with your normal permissions: that is the point of a terminal.
+- Tests: `bun test engine/term.test.ts` (shell runs, env scrubbed, exits on stdin EOF).
+
+Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; copied from a local project that pins @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, not downloaded from a CDN). Re-vendor manually to update.
+
+Debug: `open --env BROWSER_DEMO=<palette|plus|tip|toast|terminal> mac/build/browser.app` opens that UI at launch (layouts, sidechat are accepted but not built yet).
