@@ -49,7 +49,7 @@ final class Tab {
         w.stopLoading(); w.navigationDelegate = nil; w.removeFromSuperview()
         webStore = nil
     }
-    var title = "New tab"
+    var title = L("tab.new")
     var shown = ""
     var t0 = Date()
     var status = 200
@@ -86,7 +86,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     let tint = TintView()
     let grid = PinGridView()
     let sep1 = NSBox()
-    let spaceBtn = NSButton(title: "Personal", target: nil, action: nil)
+    let spaceBtn = NSButton(title: L("space.default"), target: nil, action: nil)
     let dots = SpaceDotsView()
     var sideView: NSView!
     var gridH: NSLayoutConstraint!
@@ -130,6 +130,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var previewTab: Tab?
     var previewWork: DispatchWorkItem?
     var tab: Tab { tabs[cur] }
+    var spaceLead: NSLayoutConstraint!, toolbarTrail: NSLayoutConstraint!   // adjusted for right-to-left layouts (traffic lights stay on the physical left)
 
     // MARK: speed: tracker blocking (WebKit content rules), DNS prewarm
     let config = WKWebViewConfiguration()
@@ -154,7 +155,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     @objc func toggleBlocking() {
         blocking.toggle(); applyBlocking(); tab.web.reload()
-        ToastCenter.show(ToastSpec(body: "Tracker blocking: \(blocking ? "ON" : "OFF")", id: "block")); refreshChrome()
+        ToastCenter.show(ToastSpec(body: L(blocking ? "toast.block.on" : "toast.block.off"), id: "block")); refreshChrome()
     }
     func refreshChrome() {
         let has = tabs.indices.contains(cur)
@@ -180,7 +181,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let root = NSVisualEffectView()
         root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
         window.contentView = root
-        let first = Space(name: "Personal"); spaces = [first]; curSpace = first
+        let first = Space(name: L("space.default")); spaces = [first]; curSpace = first
         tint.set(first.color.color, animated: false)
 
         // Tint layer (per-space colour) sits between the vibrancy and all content.
@@ -195,10 +196,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         spaceBtn.isBordered = false; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
         spaceBtn.translatesAutoresizingMaskIntoConstraints = false
-        spaceBtn.setAccessibilityLabel("Space name")
+        LocalizedTip.bind(spaceBtn, "ax.space_name")
 
         let c = PaddedCell(textCell: ""); c.isEditable = true; c.isScrollable = true; c.usesSingleLineMode = true
-        c.font = .systemFont(ofSize: 13); c.placeholderString = "Search or enter URL"
+        c.font = .systemFont(ofSize: 13); c.placeholderString = L("url.placeholder")
         bar.cell = c
         bar.isBordered = false; bar.drawsBackground = false; bar.focusRingType = .none
         bar.textColor = Theme.text
@@ -220,16 +221,17 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         // footer: toggle sidebar glyph, space dots, space menu
         let footer = NSView(); footer.translatesAutoresizingMaskIntoConstraints = false
-        func fbtn(_ sym: String, _ a: Selector) -> NSButton {
+        func fbtn(_ sym: String, _ key: String, _ a: Selector, args: [String: Any] = [:]) -> NSButton {
             let b = NSButton(); b.isBordered = false; b.bezelStyle = .regularSquare; b.imagePosition = .imageOnly
-            b.image = NSImage(systemSymbolName: sym, accessibilityDescription: sym)?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+            b.image = NSImage(systemSymbolName: sym, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+            LocalizedTip.bind(b, key, args: args)
             b.contentTintColor = .tertiaryLabelColor; b.target = self; b.action = a; b.translatesAutoresizingMaskIntoConstraints = false; return b
         }
-        let lib = fbtn("sidebar.left", #selector(toggleSidebar))
-        let chev = fbtn("chevron.down", #selector(spaceMenu(_:)))
+        let lib = fbtn("sidebar.leading", "tip.sidebar", #selector(toggleSidebar))
+        let chev = fbtn("chevron.down", "tip.space_menu", #selector(spaceMenu(_:)))
         dots.translatesAutoresizingMaskIntoConstraints = false
         dots.onSelect = { [weak self] i in self?.switchSpace(i) }
-        let pb = fbtn("plus.circle", #selector(togglePlus)); pb.setAccessibilityLabel("Quick panel"); pb.toolTip = "Quick panel (\u{21E7}\u{2318}J)"; plusBtn = pb
+        let pb = fbtn("plus.circle", "tip.quick_panel", #selector(togglePlus), args: ["keys": "\u{21E7}\u{2318}J"]); plusBtn = pb
         footer.addSubview(lib); footer.addSubview(pb); footer.addSubview(dots); footer.addSubview(chev)
         NSLayoutConstraint.activate([
             lib.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 16), lib.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
@@ -244,8 +246,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         gridH = grid.heightAnchor.constraint(equalToConstant: 0)
         scrollTop = scroll.topAnchor.constraint(equalTo: sep1.bottomAnchor, constant: 4)
         sideW = side.widthAnchor.constraint(equalToConstant: SB.width)
+        spaceLead = spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76)
         NSLayoutConstraint.activate([
-            spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76),
+            spaceLead,
             spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: side.trailingAnchor, constant: -12),
             spaceBtn.centerYAnchor.constraint(equalTo: side.topAnchor, constant: 23),
             grid.topAnchor.constraint(equalTo: side.topAnchor, constant: 48),
@@ -272,7 +275,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
         toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
         toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
-        toolbar.device.toolTip = "Device preview (\u{2325}\u{2318}M)"; toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
+        toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
         statusBar.trackers.onClick = { [weak self] in self?.toggleBlocking() }
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
@@ -299,18 +302,20 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         rootView = root
         root.addSubview(side); root.addSubview(container); root.addSubview(chat); root.addSubview(toolbar); root.addSubview(statusBar); root.addSubview(term)
+        toolbarTrail = toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10)
         NSLayoutConstraint.activate([
             side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             side.topAnchor.constraint(equalTo: root.topAnchor),
             side.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
             statusBar.leadingAnchor.constraint(equalTo: root.leadingAnchor), statusBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbarTrail,
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
         ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
         ToastCenter.host = root; ToastCenter.statusBar = statusBar
         refreshChrome()
         buildMenu()
+        observeLanguage()
         applyLayout(ProcessInfo.processInfo.environment["BROWSER_LAYOUT"].flatMap { LayoutID(rawValue: $0.uppercased()) } ?? App.storedLayout)
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -335,6 +340,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "toast": ToastCenter.show(ToastSpec(body: "Demo toast", id: "demo"))
                         case "terminal": self.applyLayout(.B)
                         case "layouts": self.showChooser()
+                        case "language": self.showLanguage()
+                        case "welcome": self.showWelcome()
                         case "sidechat": self.applyLayout(.C)
                         case "tools": self.toggleTools()
                         case "device": self.setDevice("iphone15")
@@ -454,7 +461,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             for id in s["today"] as? [String] ?? [] { build(id, sc, pinned: false, folder: nil) }
         }
         for r in trows { if let id = r["id"] as? String { build(id, spaces[0], pinned: false, folder: nil) } }
-        if tabs.isEmpty { spaces = [Space(name: "Personal")]; curSpace = spaces[0]; return false }
+        if tabs.isEmpty { spaces = [Space(name: L("space.default"))]; curSpace = spaces[0]; return false }
         curSpace = spaces.first { $0.id.uuidString == (o["currentSpace"] as? String) } ?? spaces[0]
         tint.set(curSpace.color.color, animated: false)
         if let k = tabs.firstIndex(where: { $0.space == curSpace.id && $0.id == curSpace.selected }) ?? tabs.firstIndex(where: { $0.space == curSpace.id }) { show(k) }
@@ -466,7 +473,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         t.pinned.toggle()
         if t.pinned { t.pinnedURL = URL(string: tabURL(t)); t.folder = nil } else { t.pinnedURL = nil }
         reloadSidebar(); save()
-        ToastCenter.show(ToastSpec(body: t.pinned ? "Pinned" : "Unpinned", id: "pin"))
+        ToastCenter.show(ToastSpec(body: L(t.pinned ? "toast.pinned" : "toast.unpinned"), id: "pin"))
     }
     func setStatus(_ t: String) { statusBar.flash(t); window.title = t }
     // MARK: "+" quick panel
@@ -499,8 +506,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let script = URL(fileURLWithPath: (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/mcp.ts").standardized.path
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
         let cfg = "{\"mcpServers\":{\"browser\":{\"command\":\"bun\",\"args\":[\"\(script)\"]}}}"
-        let h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem;max-width:42rem'><h2>MCP server</h2><p>Tools: search, fetch_page, browser_stats, open_in_browser.</p><p>Add to your agent's MCP config:</p><pre style='background:#8882;padding:1rem;border-radius:8px;white-space:pre-wrap'>\(esc(cfg))</pre><p>Open a page in this browser from an agent: <code>flisk-browser://open?url=https%3A%2F%2Fexample.com</code></p>"
-        addTab(url: nil); tab.title = "MCP server"; reloadSidebar()
+        let h = "<!doctype html><html lang=\"\(Localizer.shared.code)\" dir=\"\(Localizer.shared.isRTL ? "rtl" : "ltr")\"><meta charset=utf-8><body style='font:15px system-ui;margin:2rem;max-width:42rem'><h2>\(esc(L("mcp.title")))</h2><p>\(esc(L("mcp.tools")))</p><p>\(esc(L("mcp.add")))</p><pre dir=\"ltr\" style='background:#8882;padding:1rem;border-radius:8px;white-space:pre-wrap'>\(esc(cfg))</pre><p>\(esc(L("mcp.open_hint"))) <code dir=\"ltr\">flisk-browser://open?url=https%3A%2F%2Fexample.com</code></p>"
+        addTab(url: nil); tab.title = L("mcp.tab_title"); reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }
     @objc func toggleTools() {
@@ -526,40 +533,44 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                                    run: { [weak self] in if let i = self?.idx(t.id) { self?.show(i) } }))
         }
         func cmd(_ id: String, _ title: String, _ sym: String, _ key: String?, _ sub: String? = nil, _ kw: [String] = [], _ f: @escaping () -> Void) {
-            out.append(PaletteItem(id: id, kind: .command, title: title, subtitle: sub, symbol: sym, shortcut: key, keywords: kw, run: f))
+            let en = Localizer.shared.english("cmd." + id)
+            out.append(PaletteItem(id: id, kind: .command, title: title, subtitle: sub, symbol: sym, shortcut: key, keywords: kw + (en.map { [$0] } ?? []), run: f))
         }
-        cmd("new", "New Tab", "plus", "⌘T") { [weak self] in self?.newTab() }
-        cmd("close", "Close Tab", "xmark", "⌘W") { [weak self] in self?.closeTab() }
-        cmd("pin", cur?.pinned == true ? "Unpin Tab" : "Pin Tab", "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
-        cmd("engine", "Toggle Engine: now \(bunMode ? "parallel" : "webkit only")", "bolt", "⌘E", "Bun preview first, WebKit takes over", ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
-        cmd("block", "Tracker Blocking: \(blocking ? "ON" : "OFF")", "shield", "⌘B", nil, ["trackers", "ads", "privacy"]) { [weak self] in self?.toggleBlocking() }
-        let avg = stats.avg(engine: "webkit").map { "avg \($0) ms · " } ?? ""
-        cmd("stats", "Show Stats", "chart.bar", "⌘Y", "\(avg)\(stats.blocked) trackers blocked", ["stats", "speed", "benchmark"]) { [weak self] in self?.showStats() }
-        cmd("back", "Back", "chevron.left", "⌘[") { [weak self] in self?.goBack() }
-        cmd("fwd", "Forward", "chevron.right", "⌘]") { [weak self] in self?.goForward() }
-        cmd("reload", "Reload", "arrow.clockwise", "⌘R") { [weak self] in self?.reloadPage() }
-        cmd("addr", "Focus Address Bar", "link", "⌘L") { [weak self] in self?.focusBar() }
-        cmd("sidebar", "Toggle Sidebar", "sidebar.left", "⌘S") { [weak self] in self?.toggleSidebar() }
-        cmd("terminal", "Terminal", "terminal", "⌘J", "Shell pane", ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
-        cmd("chat", "Side Chat", "bubble.left.and.magnifyingglass", "⌘;", "Chat pane next to the page", ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
+        cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
+        cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
+        cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
+        cmd("engine", L("cmd.engine", ["mode": L(bunMode ? "eng.parallel" : "eng.webkit")]), "bolt", "⌘E", L("cmd.engine_sub"), ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
+        cmd("block", L(blocking ? "cmd.block_on" : "cmd.block_off"), "shield", "⌘B", nil, ["trackers", "ads", "privacy"]) { [weak self] in self?.toggleBlocking() }
+        let avg = stats.avg(engine: "webkit").map { L("cmd.stats_avg", ["ms": $0]) + " · " } ?? ""
+        cmd("stats", L("cmd.stats"), "chart.bar", "⌘Y", avg + L("cmd.stats_sub", ["n": stats.blocked]), ["stats", "speed", "benchmark"]) { [weak self] in self?.showStats() }
+        cmd("back", L("cmd.back"), "chevron.backward", "⌘[") { [weak self] in self?.goBack() }
+        cmd("fwd", L("cmd.fwd"), "chevron.forward", "⌘]") { [weak self] in self?.goForward() }
+        cmd("reload", L("cmd.reload"), "arrow.clockwise", "⌘R") { [weak self] in self?.reloadPage() }
+        cmd("addr", L("cmd.addr"), "link", "⌘L") { [weak self] in self?.focusBar() }
+        cmd("sidebar", L("cmd.sidebar"), "sidebar.leading", "⌘S") { [weak self] in self?.toggleSidebar() }
+        cmd("terminal", L("cmd.terminal"), "terminal", "⌘J", L("cmd.terminal_sub"), ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
+        cmd("chat", L("cmd.chat"), "bubble.left.and.magnifyingglass", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
         let dOn = cur?.device.on == true
-        cmd("device", dOn ? "Exit Device Preview" : "Device Preview", "iphone.and.ipad", "\u{2325}\u{2318}M", "Resize this tab like a phone or tablet", ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
-        if dOn { cmd("rotate", "Rotate Device", "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
-        if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, "Preview as \(p.name)", p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
-        if dOn { for (n, v) in UAs.options { cmd("ua." + n, "User Agent: \(n)", "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
-        if let c = cur, let u = Simulator.webURL(for: tabURL(c)) { cmd("sim", "Open in iOS Simulator", "iphone.gen3", "\u{21E7}\u{2318}I", u.host, ["simulator", "xcode", "ios", "simctl", "iphone"]) { [weak self] in self?.openInSimulator() } }
-        cmd("layout", "Choose Layout", "rectangle.split.3x1", "⇧⌘L", "Layouts A to G", ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }
-        cmd("tools", "Tools", "square.grid.2x2", nil) { [weak self] in self?.toggleTools() }
-        cmd("ports", "Ports", "powerplug", "⇧⌘P", "Listening ports on this Mac", ["ports", "listen", "localhost", "lsof"]) { [weak self] in self?.togglePorts() }
-        cmd("resources", "Resources", "memorychip", "⇧⌘M", "Memory and CPU per process and tab", ["memory", "ram", "cpu", "discard", "tabs"]) { [weak self] in self?.toggleResources() }
-        cmd("connections", "Connections", "server.rack", "⇧⌘C", "Engine, terminal, MCP agents", ["engine", "mcp", "agents", "status"]) { [weak self] in self?.toggleConnections() }
-        cmd("awake", "Keep Awake: now \(keepAwake.isOn ? "on" : "off")", "cup.and.saucer", "⇧⌘K", "Stops idle sleep while the browser runs", ["caffeinate", "sleep", "awake"]) { [weak self] in self?.toggleKeepAwake() }
-        cmd("updates", "Check for Updates", "arrow.down.circle", nil, "Bun and this app, only when you press Check", ["update", "upgrade", "version"]) { [weak self] in self?.toggleUpdates() }
-        cmd("tips", "Show Tips", "lightbulb", nil) { [weak self] in self?.showTips() }
+        cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "iphone.and.ipad", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
+        if dOn { cmd("rotate", L("cmd.rotate"), "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
+        if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, L("cmd.preview_as", ["name": p.display]), p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
+        if dOn { for (n, v) in UAs.options { cmd("ua." + n, L("cmd.ua", ["name": uaName(n)]), "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
+        if let c = cur, let u = Simulator.webURL(for: tabURL(c)) { cmd("sim", L("cmd.sim"), "iphone.gen3", "\u{21E7}\u{2318}I", u.host, ["simulator", "xcode", "ios", "simctl", "iphone"]) { [weak self] in self?.openInSimulator() } }
+        cmd("layout", L("cmd.layout"), "rectangle.split.3x1", "⇧⌘L", L("cmd.layout_sub"), ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }
+        cmd("tools", L("cmd.tools"), "square.grid.2x2", nil) { [weak self] in self?.toggleTools() }
+        cmd("ports", L("cmd.ports"), "powerplug", "⇧⌘P", L("cmd.ports_sub"), ["ports", "listen", "localhost", "lsof"]) { [weak self] in self?.togglePorts() }
+        cmd("resources", L("cmd.resources"), "memorychip", "⇧⌘M", L("cmd.resources_sub"), ["memory", "ram", "cpu", "discard", "tabs"]) { [weak self] in self?.toggleResources() }
+        cmd("connections", L("cmd.connections"), "server.rack", "⇧⌘C", L("cmd.connections_sub"), ["engine", "mcp", "agents", "status"]) { [weak self] in self?.toggleConnections() }
+        cmd("awake", L(keepAwake.isOn ? "cmd.awake_on" : "cmd.awake_off"), "cup.and.saucer", "⇧⌘K", L("cmd.awake_sub"), ["caffeinate", "sleep", "awake"]) { [weak self] in self?.toggleKeepAwake() }
+        cmd("updates", L("cmd.updates"), "arrow.down.circle", nil, L("cmd.updates_sub"), ["update", "upgrade", "version"]) { [weak self] in self?.toggleUpdates() }
+        cmd("tips", L("cmd.tips"), "lightbulb", nil) { [weak self] in self?.showTips() }
+        let langKW = ["language", "langue", "idioma", "Sprache", "язык", "мова", "语言", "言語", "언어", "لغة", "भाषा", "שפה", "lingua", "taal", "dil"]
+        cmd("language", L("cmd.language"), "globe", nil, L("cmd.language_sub"), langKW) { [weak self] in self?.showLanguage() }
+        cmd("welcome", L("cmd.welcome"), "hand.wave", nil, L("cmd.welcome_sub"), ["welcome", "hello", "greeting", "вітаємо", "hola", "bonjour"]) { [weak self] in self?.showWelcome() }
         if !q.isEmpty {
             let u = resolve(q)
             let isURL = !q.contains(" ") && (q.contains(".") || q.contains("://"))
-            out.append(PaletteItem(id: "create", kind: .create, title: "\(isURL ? "Open" : "Search") \"\(q)\"", run: { [weak self] in self?.addTab(url: u) }))
+            out.append(PaletteItem(id: "create", kind: .create, title: L(isURL ? "cmd.open_q" : "cmd.search_q", ["q": q]), run: { [weak self] in self?.addTab(url: u) }))
         }
         return out
     }
@@ -574,50 +585,52 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem); let app = NSMenu(); appItem.submenu = app
-        item(app, "Quit", #selector(NSApplication.terminate(_:)), "q")
-        let tabItem = NSMenuItem(title: "Tab", action: nil, keyEquivalent: ""); main.addItem(tabItem); let tm = NSMenu(title: "Tab"); tabItem.submenu = tm
-        item(tm, "New Tab", #selector(newTab), "t")
-        item(tm, "Close Tab", #selector(closeTab), "w")
-        item(tm, "Pin / Unpin Tab", #selector(togglePin), "d")
-        item(tm, "New Folder", #selector(newFolderCmd), "n", [.command, .shift])
-        item(tm, "Command Palette", #selector(showPalette), "k")
-        item(tm, "Quick Panel", #selector(togglePlus), "j", [.command, .shift])
-        item(tm, "Show Tips", #selector(showTips), "")
-        item(tm, "Focus Command Bar", #selector(focusBar), "l")
-        item(tm, "Back", #selector(goBack), "[")
-        item(tm, "Forward", #selector(goForward), "]")
-        item(tm, "Reload", #selector(reloadPage), "r")
-        item(tm, "Toggle Auto (Bun reader) / WebKit only", #selector(toggleEngine), "e")
-        item(tm, "Show Stats", #selector(showStats), "y")
-        item(tm, "Toggle Tracker Blocking", #selector(toggleBlocking), "b")
-        item(tm, "Toggle Sidebar", #selector(toggleSidebar), "s")
-        item(tm, "Next Tab", #selector(nextTab), "}")
-        item(tm, "Previous Tab", #selector(prevTab), "{")
-        let toolItem = NSMenuItem(title: "Tools", action: nil, keyEquivalent: ""); main.addItem(toolItem); let tlm = NSMenu(title: "Tools"); toolItem.submenu = tlm
-        item(tlm, "Browser", #selector(focusBrowser), "b", [.command, .shift])
-        item(tlm, "Files", #selector(revealFiles), "f", [.command, .shift])
-        item(tlm, "Terminal", #selector(toggleTerminal), "j")
-        item(tlm, "Side Chat", #selector(toggleChat), ";")
-        item(tlm, "Device Preview", #selector(toggleDevice), "m", [.command, .option])
-        item(tlm, "Rotate Device", #selector(rotateDevice), "r", [.command, .option])
-        item(tlm, "Previous Device", #selector(prevPreset), "[", [.command, .option])
-        item(tlm, "Next Device", #selector(nextPreset), "]", [.command, .option])
-        item(tlm, "Open in iOS Simulator", #selector(openInSimulator), "i", [.command, .shift])
-        item(tlm, "Background Tasks (Stats)", #selector(showStats), "")
-        item(tlm, "Choose Layout...", #selector(showChooser), "l", [.command, .shift])
-        item(tlm, "Ports", #selector(togglePorts), "p", [.command, .shift])
-        item(tlm, "Resources", #selector(toggleResources), "m", [.command, .shift])
-        item(tlm, "Connections", #selector(toggleConnections), "c", [.command, .shift])
-        item(tlm, "Keep Mac Awake", #selector(toggleKeepAwake), "k", [.command, .shift])
-        item(tlm, "Check for Updates", #selector(toggleUpdates), "")
-        let spItem = NSMenuItem(title: "Space", action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: "Space"); spItem.submenu = sm
-        item(sm, "New Space", #selector(newSpace), "n", [.command, .option])
-        item(sm, "Next Space", #selector(nextSpace), "\t", [.control])
-        for n in 1...9 { item(sm, "Space \(n)", #selector(goSpace(_:)), String(n), [.control], tag: n - 1) }
-        for n in 1...9 { item(tm, "Go to Tab \(n)", #selector(goTab(_:)), String(n), [.command], tag: n - 1) }
-        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: "Edit"); editItem.submenu = em
-        item(em, "Cut", Selector(("cut:")), "x"); item(em, "Copy", Selector(("copy:")), "c")
-        item(em, "Paste", Selector(("paste:")), "v"); item(em, "Select All", Selector(("selectAll:")), "a")
+        item(app, L("menu.quit"), #selector(NSApplication.terminate(_:)), "q")
+        let tabItem = NSMenuItem(title: L("menu.tab"), action: nil, keyEquivalent: ""); main.addItem(tabItem); let tm = NSMenu(title: L("menu.tab")); tabItem.submenu = tm
+        item(tm, L("menu.new_tab"), #selector(newTab), "t")
+        item(tm, L("menu.close_tab"), #selector(closeTab), "w")
+        item(tm, L("menu.pin_toggle"), #selector(togglePin), "d")
+        item(tm, L("menu.new_folder"), #selector(newFolderCmd), "n", [.command, .shift])
+        item(tm, L("menu.palette"), #selector(showPalette), "k")
+        item(tm, L("menu.quick_panel"), #selector(togglePlus), "j", [.command, .shift])
+        item(tm, L("menu.tips"), #selector(showTips), "")
+        item(tm, L("menu.focus_bar"), #selector(focusBar), "l")
+        item(tm, L("menu.back"), #selector(goBack), "[")
+        item(tm, L("menu.forward"), #selector(goForward), "]")
+        item(tm, L("menu.reload"), #selector(reloadPage), "r")
+        item(tm, L("menu.engine"), #selector(toggleEngine), "e")
+        item(tm, L("menu.stats"), #selector(showStats), "y")
+        item(tm, L("menu.block"), #selector(toggleBlocking), "b")
+        item(tm, L("menu.sidebar"), #selector(toggleSidebar), "s")
+        item(tm, L("menu.next_tab"), #selector(nextTab), "}")
+        item(tm, L("menu.prev_tab"), #selector(prevTab), "{")
+        let toolItem = NSMenuItem(title: L("menu.tools"), action: nil, keyEquivalent: ""); main.addItem(toolItem); let tlm = NSMenu(title: L("menu.tools")); toolItem.submenu = tlm
+        item(tlm, L("menu.browser"), #selector(focusBrowser), "b", [.command, .shift])
+        item(tlm, L("menu.files"), #selector(revealFiles), "f", [.command, .shift])
+        item(tlm, L("menu.terminal"), #selector(toggleTerminal), "j")
+        item(tlm, L("menu.chat"), #selector(toggleChat), ";")
+        item(tlm, L("menu.device"), #selector(toggleDevice), "m", [.command, .option])
+        item(tlm, L("menu.rotate"), #selector(rotateDevice), "r", [.command, .option])
+        item(tlm, L("menu.prev_device"), #selector(prevPreset), "[", [.command, .option])
+        item(tlm, L("menu.next_device"), #selector(nextPreset), "]", [.command, .option])
+        item(tlm, L("menu.sim"), #selector(openInSimulator), "i", [.command, .shift])
+        item(tlm, L("menu.tasks"), #selector(showStats), "")
+        item(tlm, L("menu.layout"), #selector(showChooser), "l", [.command, .shift])
+        item(tlm, L("menu.ports"), #selector(togglePorts), "p", [.command, .shift])
+        item(tlm, L("menu.resources"), #selector(toggleResources), "m", [.command, .shift])
+        item(tlm, L("menu.connections"), #selector(toggleConnections), "c", [.command, .shift])
+        item(tlm, L("menu.awake"), #selector(toggleKeepAwake), "k", [.command, .shift])
+        item(tlm, L("menu.updates"), #selector(toggleUpdates), "")
+        item(tlm, L("menu.language"), #selector(showLanguage), "")
+        item(tlm, L("menu.welcome"), #selector(showWelcome), "")
+        let spItem = NSMenuItem(title: L("menu.space"), action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: L("menu.space")); spItem.submenu = sm
+        item(sm, L("menu.new_space"), #selector(newSpace), "n", [.command, .option])
+        item(sm, L("menu.next_space"), #selector(nextSpace), "\t", [.control])
+        for n in 1...9 { item(sm, L("space.n", ["n": n]), #selector(goSpace(_:)), String(n), [.control], tag: n - 1) }
+        for n in 1...9 { item(tm, L("menu.goto_tab", ["n": n]), #selector(goTab(_:)), String(n), [.command], tag: n - 1) }
+        let editItem = NSMenuItem(title: L("menu.edit"), action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: L("menu.edit")); editItem.submenu = em
+        item(em, L("menu.cut"), Selector(("cut:")), "x"); item(em, L("menu.copy"), Selector(("copy:")), "c")
+        item(em, L("menu.paste"), Selector(("paste:")), "v"); item(em, L("menu.select_all"), Selector(("selectAll:")), "a")
         NSApp.mainMenu = main
     }
 
@@ -663,7 +676,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if t.pinned {
             guard let p = t.pinnedURL, tabURL(t) != p.absoluteString else { return }
             if t === tab { load(p) } else { t.pending = p; t.shown = p.absoluteString }
-            ToastCenter.show(ToastSpec(body: "Pin reset to its original page", id: "pin")); return
+            ToastCenter.show(ToastSpec(body: L("toast.pin_reset"), id: "pin")); return
         }
         if let i = idx(t.id) { close(at: i) }
     }
@@ -744,20 +757,20 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         func add(_ title: String, _ sel: Selector, to menu: NSMenu = m, _ obj: Any? = nil) {
             let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: ""); i.target = self; i.representedObject = obj ?? t.id
         }
-        add(t.pinned ? "Unpin" : "Pin", #selector(menuPin(_:)))
+        add(t.pinned ? L("ctx.unpin") : L("ctx.pin"), #selector(menuPin(_:)))
         if !t.pinned {
-            let mv = NSMenuItem(title: "Move to Folder", action: nil, keyEquivalent: ""); let sub = NSMenu()
+            let mv = NSMenuItem(title: L("ctx.move"), action: nil, keyEquivalent: ""); let sub = NSMenu()
             for f in folders where f.space == t.space { add(f.name, #selector(menuMove(_:)), to: sub, Ref(t.id, f.id)) }
-            add("Today (no folder)", #selector(menuMove(_:)), to: sub, Ref(t.id, nil))
+            add(L("ctx.today"), #selector(menuMove(_:)), to: sub, Ref(t.id, nil))
             mv.submenu = sub; m.addItem(mv)
-            add("New Folder with Tab", #selector(menuNewFolder(_:)))
+            add(L("ctx.new_folder_tab"), #selector(menuNewFolder(_:)))
         }
         m.addItem(.separator())
-        if Simulator.webURL(for: tabURL(t)) != nil { add("Open in iOS Simulator", #selector(menuSimulator(_:))) }
-        add("Copy URL", #selector(menuCopy(_:)))
-        add("Duplicate", #selector(menuDup(_:)))
-        add(t.pinned ? "Reset Pin" : "Close", #selector(menuClose(_:)))
-        add("Close Others in Space", #selector(menuCloseOthers(_:)))
+        if Simulator.webURL(for: tabURL(t)) != nil { add(L("ctx.sim"), #selector(menuSimulator(_:))) }
+        add(L("ctx.copy_url"), #selector(menuCopy(_:)))
+        add(L("ctx.duplicate"), #selector(menuDup(_:)))
+        add(t.pinned ? L("ctx.reset_pin") : L("ctx.close"), #selector(menuClose(_:)))
+        add(L("ctx.close_others"), #selector(menuCloseOthers(_:)))
         return m
     }
     func tabFrom(_ s: NSMenuItem) -> Tab? { tabs.first { $0.id == (s.representedObject as? UUID) } }
@@ -784,12 +797,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func menuNewFolder(_ s: NSMenuItem) { newFolder(with: tabFrom(s)) }
     @objc func newFolderCmd() { newFolder(with: tab) }
     func newFolder(with t: Tab?) {
-        let f = Folder(name: "New Folder", expanded: true, space: curSpace.id)
+        let f = Folder(name: L("folder.new"), expanded: true, space: curSpace.id)
         folders.append(f)
         if let t = t, !t.pinned { t.folder = f.id }
         reloadSidebar(); save()
     }
-    func renameFolder(_ f: Folder) { if let n = prompt("Rename folder", f.name), !n.isEmpty { f.name = n; reloadSidebar(); save() } }
+    func renameFolder(_ f: Folder) { if let n = prompt(L("dlg.rename_folder"), f.name), !n.isEmpty { f.name = n; reloadSidebar(); save() } }
     @objc func menuRenameFolder(_ s: NSMenuItem) { if let f = folders.first(where: { $0.id == (s.representedObject as? UUID) }) { renameFolder(f) } }
     @objc func menuDeleteFolder(_ s: NSMenuItem) {
         guard let f = folders.first(where: { $0.id == (s.representedObject as? UUID) }) else { return }
@@ -804,7 +817,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func prompt(_ title: String, _ initial: String) -> String? {
         let a = NSAlert(); a.messageText = title
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); f.stringValue = initial
-        a.accessoryView = f; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+        a.accessoryView = f; a.addButton(withTitle: L("dlg.ok")); a.addButton(withTitle: L("dlg.cancel"))
         a.window.initialFirstResponder = f
         return a.runModal() == .alertFirstButtonReturn ? f.stringValue.trimmingCharacters(in: .whitespaces) : nil
     }
@@ -819,11 +832,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func goSpace(_ s: NSMenuItem) { switchSpace(s.tag) }
     @objc func nextSpace() { if let p = spaces.firstIndex(where: { $0 === curSpace }) { switchSpace((p + 1) % spaces.count) } }
     @objc func newSpace() {
-        guard spaces.count < 8, let n = prompt("New space", "Space \(spaces.count + 1)"), !n.isEmpty else { return }
+        guard spaces.count < 8, let n = prompt(L("dlg.new_space"), L("space.n", ["n": spaces.count + 1])), !n.isEmpty else { return }
         spaces.append(Space(name: n, colorName: SpaceColor.palette[spaces.count % SpaceColor.palette.count].name))
         switchSpace(spaces.count - 1)
     }
-    @objc func renameSpace() { if let n = prompt("Rename space", curSpace.name), !n.isEmpty { curSpace.name = n; reloadSidebar(); save() } }
+    @objc func renameSpace() { if let n = prompt(L("dlg.rename_space"), curSpace.name), !n.isEmpty { curSpace.name = n; reloadSidebar(); save() } }
     @objc func deleteSpace() {
         guard spaces.count > 1, let p = spaces.firstIndex(where: { $0 === curSpace }) else { return }
         let gone = curSpace!
@@ -839,13 +852,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func spaceMenu(_ b: NSButton) {
         let m = NSMenu()
         func add(_ t: String, _ a: Selector, to: NSMenu = m) -> NSMenuItem { let i = to.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; return i }
-        _ = add("New Space", #selector(newSpace)); _ = add("Rename Space", #selector(renameSpace))
-        let ci = NSMenuItem(title: "Change Colour", action: nil, keyEquivalent: ""); let cm = NSMenu()
-        for c in SpaceColor.palette { let i = add(c.name.capitalized, #selector(setSpaceColor(_:)), to: cm); i.representedObject = c.name; i.state = c.name == curSpace.colorName ? .on : .off }
+        _ = add(L("space.new"), #selector(newSpace)); _ = add(L("space.rename"), #selector(renameSpace))
+        let ci = NSMenuItem(title: L("space.colour"), action: nil, keyEquivalent: ""); let cm = NSMenu()
+        for c in SpaceColor.palette { let i = add(L("color." + c.name), #selector(setSpaceColor(_:)), to: cm); i.representedObject = c.name; i.state = c.name == curSpace.colorName ? .on : .off }
         ci.submenu = cm; m.addItem(ci)
-        _ = add("New Folder", #selector(newFolderCmd))
+        _ = add(L("menu.new_folder"), #selector(newFolderCmd))
         m.addItem(.separator())
-        let d = add("Delete Space", #selector(deleteSpace)); d.isEnabled = spaces.count > 1
+        let d = add(L("space.delete"), #selector(deleteSpace)); d.isEnabled = spaces.count > 1
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height), in: b)
     }
     var sideShown = true
@@ -853,7 +866,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         sideShown.toggle()
         NSAnimationContext.runAnimationGroup { $0.duration = reduceMotion ? 0 : 0.2
             self.sideW.animator().constant = self.sideShown ? SB.width : 0
-            self.toolbar.lead.animator().constant = self.sideShown ? 12 : 84 }
+            self.toolbar.lead.animator().constant = self.sideShown ? 12 : (Localizer.shared.isRTL ? 12 : 84) }
     }
 
     // MARK: favicons (cached in memory and ~/Library/Application Support/browser/favicons/<host>.png)
@@ -1018,7 +1031,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if bunMode && engine == nil { startEngine(); pollEngine() }
         if !bunMode { dropPreview() }
         // No reload: the mode applies to the next navigation (a reload would lose form state).
-        ToastCenter.show(ToastSpec(body: bunMode ? "Engine: parallel (Bun preview, then WebKit)" : "Engine: WebKit only", id: "engine")); refreshChrome()
+        ToastCenter.show(ToastSpec(body: L(bunMode ? "toast.engine.auto" : "toast.engine.webkit"), id: "engine")); refreshChrome()
     }
 
     // MARK: WKNavigationDelegate
@@ -1031,7 +1044,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                let c = URLComponents(url: h.url!, resolvingAgainstBaseURL: false),
                let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w) {
                 t.fellBack = true; t.status = 200
-                if t === tab { ToastCenter.show(ToastSpec(body: "This page needs JavaScript, so it opened in WebKit", id: "fallback")); refreshChrome() }
+                if t === tab { ToastCenter.show(ToastSpec(body: L("toast.fallback_webkit"), id: "fallback")); refreshChrome() }
                 decisionHandler(.cancel)
                 DispatchQueue.main.async { t.web.load(URLRequest(url: u)) }
                 return
@@ -1070,10 +1083,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         t.webkitMs = nil
         if previewTab === t, t.bunMs != nil {   // keep the reader copy rather than a blank error
             previewWork?.cancel(); previewWork = nil
-            if t === tab { ToastCenter.show(ToastSpec(body: "Showing reader copy (page failed to load in WebKit)", id: "fallback")) }
+            if t === tab { ToastCenter.show(ToastSpec(body: L("toast.reader_copy"), id: "fallback")) }
         }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
-        if t === tab { statusBar.flash("error: \(e.localizedDescription)") ; window.title = "error" }
+        if t === tab { statusBar.flash(L("status.error", ["msg": e.localizedDescription])) ; window.title = L("win.error") }
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
@@ -1120,10 +1133,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             var v = g[e] ?? (0, 0, 0); v.n += 1; v.ms += ms; if bad { v.err += 1 }; g[e] = v
             recent.append("\(e) \(ms) ms \(bad ? "ERROR " : "")\(o["url"] as? String ?? "")")
         }
-        var h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>Browser stats (local only)</h2><table cellpadding=6><tr><th>engine<th>loads<th>avg ms<th>errors"
+        var h = "<!doctype html><html lang=\"\(Localizer.shared.code)\" dir=\"\(Localizer.shared.isRTL ? "rtl" : "ltr")\"><meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>\(L("stats.title"))</h2><table cellpadding=6><tr><th>\(L("stats.col_engine"))<th>\(L("stats.col_loads"))<th>\(L("stats.col_avg"))<th>\(L("stats.col_errors"))"
         for (e, v) in g.sorted(by: { $0.key < $1.key }) { h += "<tr><td>\(e)<td>\(v.n)<td>\(v.ms / max(v.n, 1))<td>\(v.err)" }
-        h += "</table><h3>Last 30</h3><pre>" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>File: \(statsURL.path)</p>"
-        tab.title = "Stats"; reloadSidebar()
+        h += "</table><h3>\(L("stats.last30"))</h3><pre dir=\"ltr\">" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>\(L("stats.file")) <code dir=\"ltr\">\(statsURL.path)</code></p>"
+        tab.title = L("stats.tab_title"); reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }
 

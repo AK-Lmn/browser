@@ -10,13 +10,13 @@ final class URLField: NSTextField {
 }
 
 final class PageToolbar: NSView {
-    let toggle = HoverButton(symbol: "sidebar.left", label: "Toggle sidebar", size: 15)
-    let back = HoverButton(symbol: "chevron.left", label: "Back", weight: .semibold)
-    let forward = HoverButton(symbol: "chevron.right", label: "Forward", weight: .semibold)
-    let reload = HoverButton(symbol: "arrow.clockwise", label: "Reload")
+    let toggle = HoverButton(symbol: "sidebar.leading", key: "tip.sidebar", size: 15)
+    let back = HoverButton(symbol: "chevron.backward", key: "tip.back", weight: .semibold)
+    let forward = HoverButton(symbol: "chevron.forward", key: "tip.forward", weight: .semibold)
+    let reload = HoverButton(symbol: "arrow.clockwise", key: "tip.reload")
     let chat = HoverButton(frame: .zero)
-    let device = HoverButton(symbol: "iphone.and.ipad", label: "Device preview", size: 14)
-    let tools = HoverButton(symbol: "square.grid.2x2", label: "Tools", size: 14)
+    let device = HoverButton(symbol: "iphone.and.ipad", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
+    let tools = HoverButton(symbol: "square.grid.2x2", key: "tip.tools", size: 14)
     let box = Surface()
     let url: URLField
     var lead: NSLayoutConstraint!
@@ -34,15 +34,14 @@ final class PageToolbar: NSView {
         }
         box.addSubview(url)
 
-        chat.setAccessibilityLabel("Chat")
+        LocalizedTip.bind(chat, "tip.chat")
         chat.restFill = Theme.hover; chat.hoverFill = Theme.hoverStrong
         chat.layer?.cornerRadius = 8
-        chat.imagePosition = .imageLeading
-        chat.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "Chat")?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [.systemOrange])))
-        chat.attributedTitle = NSAttributedString(string: " Chat", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Theme.text])
+        chat.imagePosition = .imageOnly
+        chat.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.systemOrange])))
         chat.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        chat.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        chat.widthAnchor.constraint(equalToConstant: 30).isActive = true
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
         for v in [toggle, back, forward, reload, box, device, tools, chat, line] as [NSView] { addSubview(v) }
@@ -72,7 +71,7 @@ final class PageToolbar: NSView {
             web.observe(\.canGoBack, options: [.initial, .new]) { [weak self] w, _ in self?.back.isEnabled = w.canGoBack },
             web.observe(\.canGoForward, options: [.initial, .new]) { [weak self] w, _ in self?.forward.isEnabled = w.canGoForward },
             web.observe(\.isLoading, options: [.initial, .new]) { [weak self] w, _ in
-                if w.isLoading { self?.reload.setSymbol("xmark", "Stop loading") } else { self?.reload.setSymbol("arrow.clockwise", "Reload") }
+                if w.isLoading { self?.reload.setSymbol("xmark", L("tip.stop")) } else { self?.reload.setSymbol("arrow.clockwise", L("tip.reload")) }
             },
         ]
     }
@@ -118,8 +117,9 @@ final class StatPill: NSStackView {
     let name = label("", size: 11, color: Theme.text3)
     let value = label("", size: 11.5, weight: .semibold)
     let dot = Surface()
+    let icon = NSImageView()
     var onClick: (() -> Void)?
-    init(_ title: String, showDot: Bool = false) {
+    init(_ title: String, symbol: String? = nil, showDot: Bool = false) {
         super.init(frame: .zero)
         orientation = .horizontal; spacing = 5; alignment = .centerY
         translatesAutoresizingMaskIntoConstraints = false
@@ -131,6 +131,10 @@ final class StatPill: NSStackView {
             dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
             addArrangedSubview(dot)
         }
+        if let s = symbol {
+            icon.image = sym(s, 11, .medium); icon.contentTintColor = Theme.text3; icon.translatesAutoresizingMaskIntoConstraints = false
+            addArrangedSubview(icon)
+        }
         if !title.isEmpty { addArrangedSubview(name) }
         addArrangedSubview(value)
     }
@@ -141,14 +145,14 @@ final class StatPill: NSStackView {
 
 final class StatusBar: Surface {
     let model: StatsModel
-    let engine = StatPill("", showDot: true), last = StatPill("last"), trackers = StatPill("trackers"), avg = StatPill("avg")
+    let engine = StatPill("", showDot: true), last = StatPill("", symbol: "timer"), trackers = StatPill("", symbol: "shield.lefthalf.filled"), avg = StatPill("", symbol: "speedometer")
     let message = label("", size: 11, color: Theme.text3)
-    let refresh = HoverButton(symbol: "arrow.clockwise", label: "Reload page", size: 11, box: 20)
+    let refresh = HoverButton(symbol: "arrow.clockwise", key: "tip.reload_page", size: 11, box: 20)
     let chips: [String: StatusChip] = {
         var d: [String: StatusChip] = [:]
-        for (k, sym, label) in [("keepAwake", "cup.and.saucer", "Keep awake"), ("updates", "arrow.down.circle", "Updates"), ("resources", "memorychip", "Resources"),
-                                ("terminal", "terminal", "Terminal"), ("ports", "powerplug", "Ports"), ("connections", "server.rack", "Connections")] {
-            d[k] = StatusChip(symbol: sym, label: label)
+        for (k, sym) in [("keepAwake", "cup.and.saucer"), ("updates", "arrow.down.circle"), ("resources", "memorychip"),
+                         ("terminal", "terminal"), ("ports", "powerplug"), ("connections", "server.rack")] {
+            d[k] = StatusChip(symbol: sym, label: L("chip." + k))
         }
         return d
     }()
@@ -185,7 +189,7 @@ final class StatusBar: Surface {
             line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor),
             line.topAnchor.constraint(equalTo: topAnchor), line.heightAnchor.constraint(equalToConstant: 1),
         ])
-        engine.setAccessibilityLabel("Engine, click to switch")
+        LocalizedTip.bind(engine, "tip.engine")
         model.onChange = { [weak self] in self?.render() }
         render()
     }
@@ -206,31 +210,37 @@ final class StatusBar: Surface {
         for (v, on) in [(avg as NSView, showAvg), (sepAvg as NSView, showAvg), (last as NSView, showLast), (sepLast as NSView, showLast), (message as NSView, showMsg)] where v.isHidden == on { v.isHidden = !on }
     }
 
+    func relocalize() { render(); for (k, c) in chips { c.base = L("chip." + k) } }
     func update(bunMode: Bool, fellBack: Bool, blocking: Bool, bunMs: Int? = nil, webkitMs: Int? = nil) { args = (bunMode, fellBack, blocking, bunMs, webkitMs); render() }
 
     func render() {
         let a = args
         var name = "webkit"
         if a.bun {
-            let b = a.bunMs.map { "\($0)ms" } ?? (a.fell ? "skipped" : (a.wkMs != nil ? "late" : "…")), w = a.wkMs.map { "\($0)ms" } ?? "…"
-            name = a.fell && a.bunMs == nil ? "bun skipped → webkit \(w)" : "bun \(b) → webkit \(w)"
+            let b = a.bunMs.map { "\($0)ms" } ?? (a.fell ? L("st.skipped") : (a.wkMs != nil ? L("st.late") : "…")), w = a.wkMs.map { "\($0)ms" } ?? "…"
+            name = a.fell && a.bunMs == nil ? "bun \(L("st.skipped")) → webkit \(w)" : "bun \(b) → webkit \(w)"
         } else if let w = a.wkMs { name = "webkit \(w)ms" }
         engine.value.stringValue = name
-        engine.value.toolTip = a.fell && a.bun ? "This page needs JavaScript; the reader was skipped" : nil
+        engine.value.toolTip = a.fell && a.bun ? L("st.reader_skipped") : nil
         if a.bun && !a.fell { engine.dot.fill = Theme.ok; engine.dot.stroke = nil }
         else if a.bun { engine.dot.fill = nil; engine.dot.stroke = Theme.warn; engine.dot.strokeWidth = 1.5 }
         else { engine.dot.fill = Theme.text3; engine.dot.stroke = nil }
         engine.value.font = .systemFont(ofSize: 11.5, weight: .medium)
         if let e = model.lastError {
-            last.value.stringValue = "error"; last.value.textColor = Theme.bad; last.value.toolTip = e
-            last.value.setAccessibilityLabel("Last load failed")
+            last.value.stringValue = L("st.error"); last.value.textColor = Theme.bad; last.value.toolTip = e
+            last.icon.image = sym("exclamationmark.triangle.fill", 11, .medium); last.icon.contentTintColor = Theme.bad
+            last.value.setAccessibilityLabel(L("ax.last_failed"))
         } else if let ms = model.lastMs {
             last.value.stringValue = "\(ms) ms"; last.value.toolTip = nil
             last.value.textColor = ms > 4000 ? Theme.bad : (ms > 1500 ? Theme.warn : Theme.text)
-            last.value.setAccessibilityLabel("Last load \(ms) milliseconds")
+            last.value.setAccessibilityLabel(L("ax.last_ms", ["ms": ms]))
         } else { last.value.stringValue = "–"; last.value.textColor = Theme.text3 }
-        if !a.block { trackers.value.stringValue = "off"; trackers.value.textColor = Theme.text3 }
-        else { trackers.value.stringValue = "\(model.blocked) blocked"; trackers.value.textColor = Theme.text }
+        if model.lastError == nil { last.icon.image = sym("timer", 11, .medium); last.icon.contentTintColor = Theme.text3 }
+        last.toolTip = L("tip.last"); avg.toolTip = L("tip.avg")
+        trackers.toolTip = L("tip.trackers") + (a.block ? ": \(model.blocked)" : ": " + L("st.off"))
+        trackers.icon.image = sym(a.block ? "shield.lefthalf.filled" : "shield.slash", 11, .medium)
+        if !a.block { trackers.value.stringValue = L("st.off"); trackers.value.textColor = Theme.text3 }
+        else { trackers.value.stringValue = "\(model.blocked)"; trackers.value.textColor = Theme.text }
         if let v = model.avg(engine: "webkit") { avg.value.stringValue = "\(v) ms"; avg.value.textColor = Theme.text }
         else { avg.value.stringValue = "–"; avg.value.textColor = Theme.text3 }
     }

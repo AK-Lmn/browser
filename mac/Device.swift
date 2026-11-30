@@ -56,10 +56,10 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
     let backdrop = Surface(), barBG = Surface(), host = NSView(), frameOutline = Surface()
     let picker = HoverButton(frame: .zero)
     let wField = NSTextField(), hField = NSTextField(), times = label("\u{00D7}", size: 12, color: Theme.text3)
-    let rotate = HoverButton(symbol: "rotate.right", label: "Rotate device", size: 13, box: 26)
-    let ua = HoverButton(symbol: "person.crop.rectangle", label: "User agent", size: 13, box: 26)
-    let sim = HoverButton(symbol: "iphone.gen3", label: "Open in iOS Simulator", size: 13, box: 26)
-    let close = HoverButton(symbol: "xmark", label: "Exit device preview", size: 12, box: 26)
+    let rotate = HoverButton(symbol: "rotate.right", key: "tip.rotate", args: ["keys": "\u{2325}\u{2318}R"], size: 13, box: 26)
+    let ua = HoverButton(symbol: "person.crop.rectangle", key: "tip.ua", size: 13, box: 26)
+    let sim = HoverButton(symbol: "iphone.gen3", key: "tip.sim_open", args: ["keys": "\u{21E7}\u{2318}I"], size: 13, box: 26)
+    let close = HoverButton(symbol: "xmark", key: "tip.device_exit", args: ["keys": "\u{2325}\u{2318}M"], size: 12, box: 26)
     let zoom = label("100%", size: 11, color: Theme.text3)
     let uaDot = Surface()
     static let barH: CGFloat = 32
@@ -79,16 +79,16 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         picker.imagePosition = .imageLeading
         picker.widthAnchor.constraint(equalToConstant: 168).isActive = true; picker.heightAnchor.constraint(equalToConstant: 26).isActive = true
         picker.onClick = { [weak self] in self?.pickPreset() }
-        picker.setAccessibilityLabel("Choose device"); picker.toolTip = "Choose device"
+        LocalizedTip.bind(picker, "tip.choose_device")
         for f in [wField, hField] {
             f.translatesAutoresizingMaskIntoConstraints = false; f.alignment = .center; f.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             f.delegate = self; f.widthAnchor.constraint(equalToConstant: 48).isActive = true; f.heightAnchor.constraint(equalToConstant: 22).isActive = true
         }
-        wField.setAccessibilityLabel("Width"); hField.setAccessibilityLabel("Height")
-        rotate.toolTip = "Rotate (\u{2325}\u{2318}R)"; rotate.onClick = { [weak self] in self?.app.rotateDevice() }
-        ua.toolTip = "User agent"; ua.onClick = { [weak self] in self?.pickUA() }
-        sim.toolTip = "Open in iOS Simulator (\u{21E7}\u{2318}I)"; sim.onClick = { [weak self] in self?.app.openInSimulator() }
-        close.toolTip = "Exit device preview (\u{2325}\u{2318}M)"; close.onClick = { [weak self] in self?.app.toggleDevice() }
+        LocalizedTip.bind(wField, "dev.width"); LocalizedTip.bind(hField, "dev.height")
+        rotate.onClick = { [weak self] in self?.app.rotateDevice() }
+        ua.onClick = { [weak self] in self?.pickUA() }
+        sim.onClick = { [weak self] in self?.app.openInSimulator() }
+        close.onClick = { [weak self] in self?.app.toggleDevice() }
         uaDot.fill = Theme.ok; uaDot.radius = 3; uaDot.passthrough = true
         let row = NSStackView(views: [picker, wField, times, hField, zoom])
         row.orientation = .horizontal; row.spacing = 6; row.alignment = .centerY; row.translatesAutoresizingMaskIntoConstraints = false
@@ -113,8 +113,8 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
 
     func sync() {
         let s = state, p = s.preset
-        picker.image = sym(p?.symbol ?? "iphone.gen3", 13, desc: p?.name)
-        picker.attributedTitle = NSAttributedString(string: "  \(p?.name ?? "Device")", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: Theme.text])
+        picker.image = sym(p?.symbol ?? "iphone.gen3", 13, desc: p?.display)
+        picker.attributedTitle = NSAttributedString(string: "  \(p?.display ?? L("dev.device"))", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: Theme.text])
         picker.contentTintColor = Theme.text2
         let resp = p?.id == "responsive"
         wField.isEditable = resp; hField.isEditable = resp
@@ -124,7 +124,7 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         wField.stringValue = "\(Int(s.size.width))"; hField.stringValue = "\(Int(s.size.height))"
         rotate.isEnabled = !(p?.fixedOrientation ?? true)
         uaDot.isHidden = s.customUA == nil
-        ua.toolTip = s.customUA == nil ? "User agent (preset default)" : "User agent (overridden)"
+        ua.toolTip = L(s.customUA == nil ? "tip.ua_default" : "tip.ua_override")
         needsLayout = true
     }
     @objc func controlTextDidEndEditing(_ n: Notification) {
@@ -148,15 +148,15 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
         web?.frame = NSRect(origin: .zero, size: s)
         frameOutline.frame = frame.insetBy(dx: -1, dy: -1)
         zoom.stringValue = "\(Int((k * 100).rounded()))%"
-        zoom.toolTip = k < 1 ? "Scaled to fit" : "Actual size"
+        zoom.toolTip = L(k < 1 ? "tip.scaled" : "tip.actual")
     }
 
     func pickPreset() {
         let m = NSMenu()
         for g in DeviceCatalog.groups {
-            let h = NSMenuItem(title: g, action: nil, keyEquivalent: ""); h.isEnabled = false; m.addItem(h)
+            let h = NSMenuItem(title: L("dev.group." + g), action: nil, keyEquivalent: ""); h.isEnabled = false; m.addItem(h)
             for p in DeviceCatalog.all where p.group == g {
-                let i = m.addItem(withTitle: "\(p.name)  \(Int(p.w))\u{00D7}\(Int(p.h))", action: #selector(chosePreset(_:)), keyEquivalent: "")
+                let i = m.addItem(withTitle: "\(p.display)  \(Int(p.w))\u{00D7}\(Int(p.h))", action: #selector(chosePreset(_:)), keyEquivalent: "")
                 i.target = self; i.representedObject = p.id; i.image = sym(p.symbol, 12)
                 i.state = state.preset?.id == p.id ? .on : .off
             }
@@ -168,7 +168,7 @@ final class DeviceStage: NSView, NSTextFieldDelegate {
     func pickUA() {
         let m = NSMenu()
         for (n, v) in UAs.options {
-            let i = m.addItem(withTitle: n, action: #selector(choseUA(_:)), keyEquivalent: ""); i.target = self; i.representedObject = v ?? ""
+            let i = m.addItem(withTitle: uaName(n), action: #selector(choseUA(_:)), keyEquivalent: ""); i.target = self; i.representedObject = v ?? ""
             i.state = (state.customUA ?? "") == (v ?? "") && (state.customUA != nil || v == nil) ? .on : .off
         }
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: ua.bounds.height + 2), in: ua)
@@ -255,3 +255,6 @@ extension App {
         }
     }
 }
+
+extension DevicePreset { var display: String { id == "responsive" ? L("dev.responsive") : name } }
+func uaName(_ n: String) -> String { n == "Default" ? L("dev.ua_default") : (n == "Search crawler" ? L("dev.ua_crawler") : n) }

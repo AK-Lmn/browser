@@ -67,7 +67,7 @@ final class ResRow: Pressable {
     var rid = ""
 
     init(height: CGFloat) {
-        discard = iconBtn("moon.zzz", "Discard tab: frees its WebKit memory. Reopens on click", box: 22) {}
+        discard = iconBtn("moon.zzz", L("tip.discard_tab"), box: 22) {}
         super.init(); radius = 6
         for l in [used, cpu, mem] { l.font = .monospacedDigitSystemFont(ofSize: l === used ? 11 : 12, weight: l === mem ? .medium : .regular); l.alignment = .right }
         chevron.contentTintColor = Theme.text3; fav.imageScaling = .scaleProportionallyDown; pin.image = sym("pin.fill", 9); pin.contentTintColor = Theme.text3
@@ -120,16 +120,16 @@ final class ResRow: Pressable {
 
 final class ResourcesPopover: StatusPopover {
     private enum Mode { case resources, terminal }
-    private let header = PopHeader(symbol: "memorychip", title: "Resources")
+    private let header = PopHeader(symbol: "memorychip", title: L("chip.resources"))
     private let strip = NSStackView()
     private var tabBtns: [Pressable] = [], underlines: [Surface] = []
     private let resPane = NSStackView(), termPane = NSStackView()
     private let legend = NSStackView(), bar = StackedBar()
     private var legendLabels: [NSTextField] = []
-    private let memHead = label("Mem", size: 11, weight: .bold, color: Theme.text), cpuHead = label("CPU", size: 11, weight: .regular, color: Theme.text3)
+    private let memHead = label(L("res.mem"), size: 11, weight: .bold, color: Theme.text), cpuHead = label(L("res.cpu"), size: 11, weight: .regular, color: Theme.text3)
     private let list = ScrollList(maxH: 232), termList = ScrollList(maxH: 232)
-    private let discardBtn = OutlineButton("Discard idle tabs") {}
-    private let diskLine = label("Not scanned.", size: 12, color: Theme.text2)
+    private let discardBtn = OutlineButton(L("res.discard_idle")) {}
+    private let diskLine = label(L("res.not_scanned"), size: 12, color: Theme.text2)
     private var scanBtn: HoverButton!
     private var mode = Mode.resources
     private var sortMem = true, tabsOpen = true, busy = false
@@ -147,13 +147,13 @@ final class ResourcesPopover: StatusPopover {
     required init?(coder: NSCoder) { fatalError() }
 
     override func build() {
-        let r = iconBtn("arrow.clockwise", "Refresh") { [weak self] in self?.app.sampler.reset(); self?.refresh() }
-        let d = iconBtn("moon.zzz", "Discard tabs idle for more than 10 min") { [weak self] in self?.discardIdle() }
-        let h = PopHeader(symbol: "memorychip", title: "Resources", actions: [r, d]); headerRef = h
+        let r = iconBtn("arrow.clockwise", L("tip.refresh")) { [weak self] in self?.app.sampler.reset(); self?.refresh() }
+        let d = iconBtn("moon.zzz", L("tip.discard_idle")) { [weak self] in self?.discardIdle() }
+        let h = PopHeader(symbol: "memorychip", title: L("chip.resources"), actions: [r, d]); headerRef = h
         addFull(h)
         // tab strip
         strip.orientation = .horizontal; strip.spacing = 4; strip.translatesAutoresizingMaskIntoConstraints = false
-        for (i, (sy, t)) in [("waveform.path.ecg", "Resources"), ("terminal", "Terminal")].enumerated() {
+        for (i, (sy, t)) in [("waveform.path.ecg", L("chip.resources")), ("terminal", L("chip.terminal"))].enumerated() {
             let b = Pressable(); b.radius = 6
             let ic = NSImageView(image: sym(sy, 12, .medium) ?? NSImage()); ic.contentTintColor = Theme.text2; ic.translatesAutoresizingMaskIntoConstraints = false
             let l = label(t, size: 13, weight: .medium)
@@ -189,7 +189,7 @@ final class ResourcesPopover: StatusPopover {
         resPane.orientation = .vertical; resPane.spacing = 0; resPane.alignment = .leading; resPane.translatesAutoresizingMaskIntoConstraints = false
         addFull(resPane)
         termPane.orientation = .vertical; termPane.spacing = 0; termPane.alignment = .leading; termPane.translatesAutoresizingMaskIntoConstraints = false
-        let tcap = label("Processes started by the Terminal pane", size: 11, color: Theme.text3)
+        let tcap = label(L("res.term_caption"), size: 11, color: Theme.text3)
         let tc = NSView(); tc.translatesAutoresizingMaskIntoConstraints = false; tc.addSubview(tcap)
         NSLayoutConstraint.activate([tcap.leadingAnchor.constraint(equalTo: tc.leadingAnchor, constant: 16), tcap.centerYAnchor.constraint(equalTo: tc.centerYAnchor), tc.heightAnchor.constraint(equalToConstant: 36)])
         termPane.addArrangedSubview(tc); tc.widthAnchor.constraint(equalTo: termPane.widthAnchor).isActive = true
@@ -203,13 +203,13 @@ final class ResourcesPopover: StatusPopover {
         fb.addSubview(discardBtn)
         let disk = NSView(); disk.translatesAutoresizingMaskIntoConstraints = false
         let di = NSImageView(image: sym("internaldrive", 14) ?? NSImage()); di.contentTintColor = Theme.text2; di.translatesAutoresizingMaskIntoConstraints = false
-        let dt = label("Local data", size: 13, weight: .medium)
+        let dt = label(L("res.local_data"), size: 13, weight: .medium)
         let beta = Surface(); beta.radius = 7; beta.fill = Theme.keycapBG
-        let bl = label("Beta", size: 10, weight: .medium, color: Theme.text2); beta.addSubview(bl)
+        let bl = label(L("res.beta"), size: 10, weight: .medium, color: Theme.text2); beta.addSubview(bl)
         NSLayoutConstraint.activate([bl.leadingAnchor.constraint(equalTo: beta.leadingAnchor, constant: 6), bl.trailingAnchor.constraint(equalTo: beta.trailingAnchor, constant: -6), bl.centerYAnchor.constraint(equalTo: beta.centerYAnchor), beta.heightAnchor.constraint(equalToConstant: 14)])
         diskLine.lineBreakMode = .byTruncatingTail
-        let sc = textBtn("Scan") { [weak self] in self?.scanDisk() }; scanBtn = sc
-        let cl = textBtn("Clear caches", color: Theme.text2) { [weak self] in self?.clearCaches() }
+        let sc = textBtn(L("res.scan")) { [weak self] in self?.scanDisk() }; scanBtn = sc
+        let cl = textBtn(L("res.clear_caches"), color: Theme.text2) { [weak self] in self?.clearCaches() }
         [di, dt, beta, diskLine, sc, cl].forEach(disk.addSubview)
         fb.addSubview(disk)
         NSLayoutConstraint.activate([
@@ -228,7 +228,7 @@ final class ResourcesPopover: StatusPopover {
 
     private func columnHeader() -> NSView {
         let v = NSView(); v.translatesAutoresizingMaskIntoConstraints = false
-        let name = label("Name", size: 11, color: Theme.text3), used = label("Used", size: 11, color: Theme.text3)
+        let name = label(L("res.col_name"), size: 11, color: Theme.text3), used = label(L("res.col_used"), size: 11, color: Theme.text3)
         for l in [used, cpuHead, memHead] { l.alignment = .right }
         [name, used, cpuHead, memHead].forEach(v.addSubview)
         let cm = Pressable(); cm.translatesAutoresizingMaskIntoConstraints = false; cm.radius = 4; cm.onClick = { [weak self] in self?.setSort(mem: false) }
@@ -298,7 +298,7 @@ final class ResourcesPopover: StatusPopover {
     private func cpuStr(_ v: Double?) -> String { v.map { $0 < 10 ? String(format: "%.1f%%", $0) : String(format: "%.0f%%", $0) } ?? "–" }
     private func ago(_ d: Date) -> String {
         let s = Int(Date().timeIntervalSince(d))
-        if s < 60 { return "just now" }; if s < 3600 { return "\(s / 60) min ago" }; return "\(s / 3600) h ago"
+        if s < 60 { return L("res.just_now") }; if s < 3600 { return L("res.min_ago", ["n": s / 60]) }; return L("res.h_ago", ["n": s / 3600])
     }
     private func sum(_ pids: [Int32]) -> (mem: UInt64, cpu: Double?) {
         var m: UInt64 = 0, c: Double?
@@ -329,15 +329,15 @@ final class ResourcesPopover: StatusPopover {
         let termPids = samples.values.filter { $0.role == .terminal }.map { $0.pid }; let termS = sum(termPids)
         webTotal = webS.mem
         let vals = [appS.mem, webS.mem, engS.mem, termS.mem]
-        let names = ["Browser", "Tabs", "Bun", "Terminal"]
+        let names = [L("res.row_app"), L("res.g_tabs"), "Bun", L("chip.terminal")]
         for (i, l) in legendLabels.enumerated() { l.stringValue = "\(names[i]) \(fmtBytes(vals[i]))" }
         bar.segments = [(Double(vals[0]), Self.cBrowser), (Double(vals[1]), Self.cTabs), (Double(vals[2]), Self.cBun), (Double(vals[3]), Self.cTerm)]
-        let sumLine = "Browser \(fmtBytes(vals[0])), WebKit \(fmtBytes(vals[1])), Bun \(fmtBytes(vals[2])), Terminal \(fmtBytes(vals[3]))"
+        let sumLine = L("res.sum", ["a": fmtBytes(vals[0]), "b": fmtBytes(vals[1]), "c": fmtBytes(vals[2]), "d": fmtBytes(vals[3])])
         app.resSummary = sumLine; app.refreshChips()
-        headerRef?.summary.stringValue = fmtBytes(vals.reduce(0, +)) + " total"
+        headerRef?.summary.stringValue = L("res.total", ["size": fmtBytes(vals.reduce(0, +))])
         if let b = freedBefore {
             freedTicks += 1
-            if webS.mem + 1_048_576 < b { ToastCenter.show(ToastSpec(body: "Freed ~\(fmtBytes(b - webS.mem))", id: "discard")); freedBefore = nil }
+            if webS.mem + 1_048_576 < b { ToastCenter.show(ToastSpec(body: L("toast.freed", ["size": fmtBytes(b - webS.mem)]), id: "discard")); freedBefore = nil }
             else if freedTicks > 4 { freedBefore = nil }
         }
 
@@ -346,16 +346,16 @@ final class ResourcesPopover: StatusPopover {
         // idle subtitle on the footer button
         let idle = uses.filter { app.isIdle($0.t, over: 600) && !$0.t.isDiscarded }
         let idleBytes = idle.reduce(UInt64(0)) { $0 + (($1.pid.flatMap { samples[$0]?.footprint }) ?? 0) / UInt64($1.share) }
-        discardBtn.setSub(idle.isEmpty ? "No tabs idle for more than 10 min" : "\(idle.count) tab\(idle.count == 1 ? "" : "s") idle > 10 min · frees about \(fmtBytes(idleBytes))")
+        discardBtn.setSub(idle.isEmpty ? L("res.idle_none") : L("res.idle_some", ["n": idle.count, "size": fmtBytes(idleBytes)]))
 
         // rows
         func key(_ mem: UInt64, _ cpu: Double?) -> Double { sortMem ? Double(mem) : (cpu ?? 0) }
         var groups: [(Double, ResModel)] = []
-        groups.append((key(appS.mem, appS.cpu), ResModel(id: "g-app", kind: .group, title: "Browser app", cpu: cpuStr(appS.cpu), mem: fmtBytes(appS.mem), history: app.sampler.history(me))))
-        groups.append((key(webS.mem, webS.cpu), ResModel(id: "g-tabs", kind: .group, title: "Tabs (\(live.count))", chevron: tabsOpen, cpu: cpuStr(webS.cpu), mem: tabPids.isEmpty ? "–" : fmtBytes(webS.mem), history: sumHistory(webPids),
+        groups.append((key(appS.mem, appS.cpu), ResModel(id: "g-app", kind: .group, title: L("res.row_app"), cpu: cpuStr(appS.cpu), mem: fmtBytes(appS.mem), history: app.sampler.history(me))))
+        groups.append((key(webS.mem, webS.cpu), ResModel(id: "g-tabs", kind: .group, title: L("res.row_tabs", ["n": live.count]), chevron: tabsOpen, cpu: cpuStr(webS.cpu), mem: tabPids.isEmpty ? "–" : fmtBytes(webS.mem), history: sumHistory(webPids),
                                                           onClick: { [weak self] in self?.tabsOpen.toggle(); self?.structKey = ""; self?.render() })))
-        if !engPids.isEmpty { groups.append((key(engS.mem, engS.cpu), ResModel(id: "g-engine", kind: .group, title: "Bun engine", cpu: cpuStr(engS.cpu), mem: fmtBytes(engS.mem), history: sumHistory(engPids)))) }
-        if !termPids.isEmpty { groups.append((key(termS.mem, termS.cpu), ResModel(id: "g-term", kind: .group, title: "Terminal", cpu: cpuStr(termS.cpu), mem: fmtBytes(termS.mem), history: sumHistory(termPids)))) }
+        if !engPids.isEmpty { groups.append((key(engS.mem, engS.cpu), ResModel(id: "g-engine", kind: .group, title: L("res.row_engine"), cpu: cpuStr(engS.cpu), mem: fmtBytes(engS.mem), history: sumHistory(engPids)))) }
+        if !termPids.isEmpty { groups.append((key(termS.mem, termS.cpu), ResModel(id: "g-term", kind: .group, title: L("chip.terminal"), cpu: cpuStr(termS.cpu), mem: fmtBytes(termS.mem), history: sumHistory(termPids)))) }
         var models: [ResModel] = []
         for (_, g) in groups.sorted(by: { $0.0 > $1.0 }) {
             models.append(g)
@@ -387,7 +387,7 @@ final class ResourcesPopover: StatusPopover {
             termKey = tk
             var views: [NSView] = []
             for m in tms { let r = ResRow(height: 32); r.apply(m); r.rid = m.id; views.append(r) }
-            if tms.isEmpty { let l = label("Terminal is not running", size: 12, color: Theme.text3); l.alignment = .center; views.append(l) }
+            if tms.isEmpty { let l = label(L("res.term_off"), size: 12, color: Theme.text3); l.alignment = .center; views.append(l) }
             termList.setRows(rowsStackViews(views), total: tms.isEmpty ? 40 : CGFloat(tms.count) * 32)
         } else { for v in termList.stack.arrangedSubviews { if let r = v as? ResRow, let m = tms.first(where: { $0.id == r.rid }) { r.apply(m) } } }
     }
@@ -397,14 +397,14 @@ final class ResourcesPopover: StatusPopover {
         let t = u.t, s = u.pid.flatMap { samples[$0] }
         var m = ResModel(id: "t-\(t.id.uuidString)", kind: .tab, title: t.title, host: URL(string: app.tabURL(t))?.host ?? "", favicon: t.favicon, pinned: t.pinned, indent: 18, used: ago(t.lastUsed))
         switch u.state {
-        case .discarded: m.pill = "Discarded"; m.alpha = 0.55; m.mem = "0"
-        case .notLoaded: m.pill = "Not loaded"; m.alpha = 0.7; m.mem = "0"
+        case .discarded: m.pill = L("res.discarded"); m.alpha = 0.55; m.mem = "0"
+        case .notLoaded: m.pill = L("res.not_loaded"); m.alpha = 0.7; m.mem = "0"
         default:
             if let s = s { let per = s.footprint / UInt64(u.share); m.mem = (u.share > 1 ? "~" : "") + fmtBytes(per); m.cpu = cpuStr(s.cpu) }
             else { m.mem = "–" }
             m.canDiscard = u.state == .live
         }
-        if u.share > 1 { m.host += (m.host.isEmpty ? "" : " · ") + "shared process" }
+        if u.share > 1 { m.host += (m.host.isEmpty ? "" : " · ") + L("res.shared") }
         m.onClick = { [weak self, weak t] in
             guard let s = self, let t = t, let i = s.app.idx(t.id) else { return }
             s.performClose(nil); s.app.show(i)
@@ -416,28 +416,28 @@ final class ResourcesPopover: StatusPopover {
     // MARK: actions
     private func discardOne(_ t: Tab) {
         if t.pinned {
-            let a = NSAlert(); a.messageText = "Discard a pinned tab?"; a.informativeText = "\"\(t.title)\" is pinned. It frees its memory and reopens when you click it, but its scroll position in the page and any unsaved input are lost."
-            a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
+            let a = NSAlert(); a.messageText = L("dlg.discard_title"); a.informativeText = L("dlg.discard_body", ["title": t.title])
+            a.addButton(withTitle: L("dlg.discard")); a.addButton(withTitle: L("dlg.cancel"))
             if a.runModal() != .alertFirstButtonReturn { return }
         }
         let before = webTotal
         if app.discard(t) {
             freedBefore = before; freedTicks = 0
-            ToastCenter.show(ToastSpec(body: "Discarded \"\(t.title)\". Memory frees when its process exits.", id: "discard"))
+            ToastCenter.show(ToastSpec(body: L("toast.discarded", ["title": t.title]), id: "discard"))
             structKey = ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if self?.isShown == true { self?.refresh() } }
         } else {
-            ToastCenter.show(ToastSpec(body: "Can't discard this tab right now (loading, in use, or the current tab).", id: "discard"))
+            ToastCenter.show(ToastSpec(body: L("toast.discard_fail"), id: "discard"))
         }
     }
     private func discardIdle() {
         let before = webTotal
         let n = app.discardIdle()
-        ToastCenter.show(ToastSpec(body: n == 0 ? "No idle tabs to discard" : "Discarded \(n) idle tab\(n == 1 ? "" : "s")", id: "discard"))
+        ToastCenter.show(ToastSpec(body: n == 0 ? L("toast.idle_none") : L("toast.idle_done", ["n": n]), id: "discard"))
         if n > 0 { freedBefore = before; freedTicks = 0; structKey = ""; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if self?.isShown == true { self?.refresh() } } }
     }
     private func scanDisk() {
-        diskLine.stringValue = "Scanning…"
+        diskLine.stringValue = L("pop.scanning")
         let fm = FileManager.default, home = NSHomeDirectory()
         let dirs: [(String, String)] = [("Application Support", home + "/Library/Application Support/browser"), ("caches", home + "/Library/Caches/si.flisk.browser"), ("WebKit data", home + "/Library/WebKit/si.flisk.browser")]
         DispatchQueue.global(qos: .utility).async {
@@ -447,17 +447,17 @@ final class ResourcesPopover: StatusPopover {
                 if let en = fm.enumerator(at: URL(fileURLWithPath: p), includingPropertiesForKeys: [.totalFileAllocatedSizeKey], options: []) {
                     for case let u as URL in en { total += UInt64((try? u.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0) }
                 }
-                if total > 0 { parts.append("\(fmtBytes(total)) in \(n)") }
+                if total > 0 { parts.append(L("res.disk_part", ["size": fmtBytes(total), "where": n])) }
             }
-            DispatchQueue.main.async { self.diskLine.stringValue = parts.isEmpty ? "Nothing stored yet." : parts.joined(separator: ", ") }
+            DispatchQueue.main.async { self.diskLine.stringValue = parts.isEmpty ? L("res.nothing") : parts.joined(separator: ", ") }
         }
     }
     /// Disk and memory caches only. Cookies, local storage and logins are never touched.
     private func clearCaches() {
         let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
         app.config.websiteDataStore.removeData(ofTypes: types, modifiedSince: .distantPast) {
-            ToastCenter.show(ToastSpec(body: "Caches cleared. Cookies and logins were not touched.", id: "caches"))
-            self.diskLine.stringValue = "Caches cleared. Scan again to see sizes."
+            ToastCenter.show(ToastSpec(body: L("toast.caches"), id: "caches"))
+            self.diskLine.stringValue = L("res.caches_done")
         }
     }
 }

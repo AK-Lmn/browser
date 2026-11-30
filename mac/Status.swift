@@ -11,7 +11,9 @@ func hair() -> Surface {
 }
 func capsLabel(_ s: String, size: CGFloat = 11) -> NSTextField {
     let l = label("", size: size)
-    l.attributedStringValue = NSAttributedString(string: s.uppercased(), attributes: [.kern: 0.6, .font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: Theme.text3])
+    var a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: Theme.text3]
+    if Localizer.shared.allowsCaps { a[.kern] = 0.6 }   // letter-spacing breaks Arabic joining and Indic conjuncts
+    l.attributedStringValue = NSAttributedString(string: Localizer.shared.caps(s), attributes: a)
     return l
 }
 func dotView(_ c: NSColor?, hollow: Bool = false, size: CGFloat = 8) -> Surface {
@@ -33,7 +35,7 @@ func textBtn(_ title: String, size: CGFloat = 13, weight: NSFont.Weight = .mediu
     setBtn(b, title, size: size, weight: weight, color: color); return b
 }
 func iconBtn(_ symbol: String, _ tip: String, box: CGFloat = 24, _ f: @escaping () -> Void) -> HoverButton {
-    let b = HoverButton(symbol: symbol, label: tip, size: 12, box: box); b.toolTip = tip; b.onClick = f; return b
+    let b = HoverButton(symbol: symbol, label: tip, size: 12, box: box); b.onClick = f; return b
 }
 /// Outlined full-width button (36 pt) with an optional 11 pt subtitle line.
 final class OutlineButton: Pressable {
@@ -239,9 +241,9 @@ func addRow(_ r: NSView, to s: NSStackView) { s.addArrangedSubview(r); r.widthAn
 // MARK: Ports
 
 final class PortsPopover: StatusPopover {
-    private let header = PopHeader(symbol: "powerplug", title: "Ports")
+    private let header = PopHeader(symbol: "powerplug", title: L("chip.ports"))
     private let oursBox = rowsStack(), othersBox = ScrollList(maxH: 216)
-    private let empty = label("No ports from this browser", size: 13, color: Theme.text3)
+    private let empty = label(L("pop.ports_empty"), size: 13, color: Theme.text3)
     private let emptySub = label("", size: 12, color: Theme.text3)
     private let chevron = NSImageView(), discCount = label("", size: 12, color: Theme.text3)
     private let footer = label("", size: 11, color: Theme.text3)
@@ -253,7 +255,7 @@ final class PortsPopover: StatusPopover {
 
     override func build() {
         addFull(header)
-        let cap = capsLabel("This browser"); let capBox = NSView(); capBox.translatesAutoresizingMaskIntoConstraints = false
+        let cap = capsLabel(L("pop.ports_ours")); let capBox = NSView(); capBox.translatesAutoresizingMaskIntoConstraints = false
         capBox.addSubview(cap); NSLayoutConstraint.activate([capBox.heightAnchor.constraint(equalToConstant: 28), cap.leadingAnchor.constraint(equalTo: capBox.leadingAnchor, constant: 16), cap.centerYAnchor.constraint(equalTo: capBox.centerYAnchor)])
         addFull(capBox)
         emptyBox = NSStackView(views: [empty, emptySub]); emptyBox.orientation = .vertical; emptyBox.spacing = 2; emptyBox.alignment = .centerX; emptyBox.translatesAutoresizingMaskIntoConstraints = false
@@ -264,7 +266,7 @@ final class PortsPopover: StatusPopover {
         // collapsible "other local ports"
         let disc = Pressable(); disc.radius = 8
         chevron.image = sym("chevron.right", 10, .semibold); chevron.contentTintColor = Theme.text3; chevron.translatesAutoresizingMaskIntoConstraints = false
-        let dl = capsLabel("Other local ports")
+        let dl = capsLabel(L("pop.ports_other"))
         [chevron, dl, discCount].forEach(disc.addSubview)
         NSLayoutConstraint.activate([
             disc.heightAnchor.constraint(equalToConstant: 36),
@@ -273,17 +275,17 @@ final class PortsPopover: StatusPopover {
             discCount.trailingAnchor.constraint(equalTo: disc.trailingAnchor, constant: -10), discCount.centerYAnchor.constraint(equalTo: disc.centerYAnchor),
         ])
         disc.onClick = { [weak self] in self?.setExpanded(!(self?.expanded ?? false)) }
-        disc.setAccessibilityRole(.disclosureTriangle); disc.setAccessibilityLabel("Other local ports")
+        disc.setAccessibilityRole(.disclosureTriangle); disc.setAccessibilityLabel(L("pop.ports_other"))
         let dbox = rowsStack(); addRow(disc, to: dbox); addFull(dbox)
         addFull(othersBox); othersBox.isHidden = true
         addFull(hair())
         let fb = NSView(); fb.translatesAutoresizingMaskIntoConstraints = false
-        let rb = iconBtn("arrow.clockwise", "Rescan", box: 22) { [weak self] in self?.refresh() }
+        let rb = iconBtn("arrow.clockwise", L("tip.rescan"), box: 22) { [weak self] in self?.refresh() }
         fb.addSubview(footer); fb.addSubview(rb)
         NSLayoutConstraint.activate([fb.heightAnchor.constraint(equalToConstant: 30), footer.leadingAnchor.constraint(equalTo: fb.leadingAnchor, constant: 16), footer.centerYAnchor.constraint(equalTo: fb.centerYAnchor),
                                      footer.trailingAnchor.constraint(lessThanOrEqualTo: rb.leadingAnchor, constant: -8), rb.trailingAnchor.constraint(equalTo: fb.trailingAnchor, constant: -10), rb.centerYAnchor.constraint(equalTo: fb.centerYAnchor)])
         addFull(fb)
-        footer.stringValue = "Scanning…"
+        footer.stringValue = L("pop.scanning")
     }
     private var emptyHost: NSView?
 
@@ -308,9 +310,9 @@ final class PortsPopover: StatusPopover {
         let ours = ls.filter { $0.owner != .other }.sorted { $0.port < $1.port }
         let others = ls.filter { $0.owner == .other }.sorted { $0.port < $1.port }
         app.portsOurs = ours.count; app.portsOther = others.count; app.refreshChips()
-        header.summary.stringValue = "\(ours.count) ours · \(others.count) other"
+        header.summary.stringValue = L("pop.ports_summary", ["ours": ours.count, "others": others.count])
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-        footer.stringValue = "Only your user's processes are visible. Updated \(f.string(from: Date()))"
+        footer.stringValue = L("pop.ports_footer", ["time": f.string(from: Date())])
         discCount.stringValue = "\(others.count)"
         let k = (ours + others).map { "\($0.pid):\($0.port):\($0.wildcard)" }.joined(separator: ",") + (app.engine?.isRunning == true ? "E" : "e")
         if k == key { return }          // same (pid, port) set: leave the rows alone so hover and scroll survive
@@ -318,7 +320,7 @@ final class PortsPopover: StatusPopover {
         oursBox.arrangedSubviews.forEach { oursBox.removeArrangedSubview($0); $0.removeFromSuperview() }
         for l in ours { addRow(oursRow(l), to: oursBox) }
         oursBox.isHidden = ours.isEmpty; emptyHost?.isHidden = !ours.isEmpty
-        emptySub.stringValue = app.engine?.isRunning == true ? "" : "Bun engine is off, so nothing listens"
+        emptySub.stringValue = app.engine?.isRunning == true ? "" : L("pop.ports_engine_off")
         emptySub.isHidden = emptySub.stringValue.isEmpty
         var rows: [NSView] = []
         for l in others.prefix(200) { rows.append(otherRow(l)) }
@@ -327,30 +329,30 @@ final class PortsPopover: StatusPopover {
     private func copy(_ port: UInt16) {
         let s = "127.0.0.1:\(port)"
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
-        ToastCenter.show(ToastSpec(body: "Copied \(s)", id: "ports"))
+        ToastCenter.show(ToastSpec(body: L("toast.copied", ["text": s]), id: "ports"))
     }
     private func oursRow(_ l: Listener) -> NSView {
         let title = label("\(l.port)", size: 14, weight: .semibold); title.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
         let subText: String
-        switch l.owner { case .engine: subText = "Bun engine · pid \(l.pid)"; case .app: subText = "This browser · pid \(l.pid)"
-        default: subText = "from Terminal · \(l.command) (pid \(l.pid))" }
-        let addr = label(l.wildcard ? "all interfaces" : "127.0.0.1", size: 11, color: l.wildcard ? Theme.warn : Theme.text3)
+        switch l.owner { case .engine: subText = L("ports.owner_engine", ["pid": l.pid]); case .app: subText = L("ports.owner_app", ["pid": l.pid])
+        default: subText = L("ports.owner_term", ["cmd": l.command, "pid": l.pid]) }
+        let addr = label(l.wildcard ? L("ports.all") : "127.0.0.1", size: 11, color: l.wildcard ? Theme.warn : Theme.text3)
         var tr: [NSView] = [addr]
         if l.owner == .terminal {
             let url = "http://127.0.0.1:\(l.port)"
-            tr.append(iconBtn("arrow.up.right.square", "Open \(url) in a new tab", box: 24) { [weak self] in
+            tr.append(iconBtn("arrow.up.right.square", L("tip.open_url", ["url": url]), box: 24) { [weak self] in
                 self?.performClose(nil); if let u = URL(string: url) { self?.app.addTab(url: u) } })
         }
         let r = makeRow(height: 52, dot: dotView(Theme.ok), title: title, sub: label(subText, size: 12, color: Theme.text2), trailing: tr)
         r.onClick = { [weak self] in self?.copy(l.port) }
-        r.toolTip = "Click to copy 127.0.0.1:\(l.port)"
+        r.toolTip = L("tip.copy_addr", ["addr": "127.0.0.1:\(l.port)"])
         return r
     }
     private func otherRow(_ l: Listener) -> NSView {
         let port = label("\(l.port)", size: 13); port.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         port.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        let name = label(l.command, size: 12, color: Theme.text2), pid = label("pid \(l.pid)", size: 11, color: Theme.text3)
-        let scope = label(l.wildcard ? "all interfaces" : "local", size: 11, color: l.wildcard ? Theme.warn : Theme.text3)
+        let name = label(l.command, size: 12, color: Theme.text2), pid = label(L("ports.pid", ["pid": l.pid]), size: 11, color: Theme.text3)
+        let scope = label(l.wildcard ? L("ports.all") : L("ports.local"), size: 11, color: l.wildcard ? Theme.warn : Theme.text3)
         let r = Pressable(); r.radius = 8
         let mid = NSStackView(views: [port, name, pid]); mid.orientation = .horizontal; mid.spacing = 8; mid.alignment = .firstBaseline; mid.translatesAutoresizingMaskIntoConstraints = false
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -358,16 +360,16 @@ final class PortsPopover: StatusPopover {
         NSLayoutConstraint.activate([r.heightAnchor.constraint(equalToConstant: 36), mid.leadingAnchor.constraint(equalTo: r.leadingAnchor, constant: 10), mid.centerYAnchor.constraint(equalTo: r.centerYAnchor),
                                      scope.trailingAnchor.constraint(equalTo: r.trailingAnchor, constant: -10), scope.centerYAnchor.constraint(equalTo: r.centerYAnchor),
                                      mid.trailingAnchor.constraint(lessThanOrEqualTo: scope.leadingAnchor, constant: -8)])
-        let m = NSMenu(); let it = m.addItem(withTitle: "Copy port", action: #selector(copyPort(_:)), keyEquivalent: ""); it.target = self; it.representedObject = Int(l.port)
+        let m = NSMenu(); let it = m.addItem(withTitle: L("ports.copy"), action: #selector(copyPort(_:)), keyEquivalent: ""); it.target = self; it.representedObject = Int(l.port)
         r.menu = m
         r.onClick = { [weak self] in self?.copyPlain("\(l.port)") }
-        r.toolTip = "\(l.command), pid \(l.pid). Click to copy the port number."
+        r.toolTip = L("tip.ports_row", ["cmd": l.command, "pid": l.pid])
         return r
     }
     @objc private func copyPort(_ s: NSMenuItem) { if let p = s.representedObject as? Int { copyPlain("\(p)") } }
     private func copyPlain(_ s: String) {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
-        ToastCenter.show(ToastSpec(body: "Copied \(s)", id: "ports"))
+        ToastCenter.show(ToastSpec(body: L("toast.copied", ["text": s]), id: "ports"))
     }
     override func closed() { busy = false }
 }
@@ -382,12 +384,12 @@ final class ConnectionsPopover: StatusPopover {
 
     override func build() {
         let capBox = NSView(); capBox.translatesAutoresizingMaskIntoConstraints = false
-        let cap = capsLabel("Connections", size: 12)
+        let cap = capsLabel(L("chip.connections"), size: 12)
         capBox.addSubview(cap)
         NSLayoutConstraint.activate([capBox.heightAnchor.constraint(equalToConstant: 36), cap.leadingAnchor.constraint(equalTo: capBox.leadingAnchor, constant: 16), cap.centerYAnchor.constraint(equalTo: capBox.centerYAnchor)])
         addFull(capBox); addFull(rows)
         addFull(hair())
-        let setup = makeRow(height: 44, dot: nil, title: label("MCP setup…", size: 14, weight: .medium), sub: nil, trailing: [], leftPad: 14)
+        let setup = makeRow(height: 44, dot: nil, title: label(L("conn.mcp_setup"), size: 14, weight: .medium), sub: nil, trailing: [], leftPad: 14)
         setup.onClick = { [weak self] in self?.performClose(nil); self?.app.showMCP() }
         let b = rowsStack(); b.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8); addRow(setup, to: b); addFull(b)
     }
@@ -430,10 +432,10 @@ final class UpdatesPopover: StatusPopover {
 
     override func build() {
         let capBox = NSView(); capBox.translatesAutoresizingMaskIntoConstraints = false
-        let cap = capsLabel("Updates", size: 12); capBox.addSubview(cap)
+        let cap = capsLabel(L("chip.updates"), size: 12); capBox.addSubview(cap)
         NSLayoutConstraint.activate([capBox.heightAnchor.constraint(equalToConstant: 36), cap.leadingAnchor.constraint(equalTo: capBox.leadingAnchor, constant: 16), cap.centerYAnchor.constraint(equalTo: capBox.centerYAnchor)])
         addFull(capBox); addFull(rows)
-        let foot = label("Checks run only when you press Check. Nothing is checked at startup.", size: 11, color: Theme.text3)
+        let foot = label(L("upd.foot"), size: 11, color: Theme.text3)
         foot.maximumNumberOfLines = 2; foot.lineBreakMode = .byWordWrapping; foot.preferredMaxLayoutWidth = 308
         let fb = NSView(); fb.translatesAutoresizingMaskIntoConstraints = false; fb.addSubview(foot)
         NSLayoutConstraint.activate([foot.leadingAnchor.constraint(equalTo: fb.leadingAnchor, constant: 16), foot.trailingAnchor.constraint(equalTo: fb.trailingAnchor, constant: -16),
@@ -448,18 +450,18 @@ final class UpdatesPopover: StatusPopover {
     }
     private func row(_ name: String, _ cur: String) -> NSView {
         let i = info(name)
-        var detail = "Not checked"
-        if checking.contains(name) { detail = "Checking…" }
+        var detail = L("upd.not_checked")
+        if checking.contains(name) { detail = L("upd.checking") }
         else if let i = i {
             let f = DateFormatter(); f.dateFormat = "HH:mm"; let at = i.checkedAt.map { f.string(from: $0) } ?? ""
-            if let e = i.error { detail = e } else if i.available { detail = (name == "Bun" ? "\(i.latest ?? "") available" : (i.latest ?? "Update available")) + " · checked \(at)" }
-            else { detail = "Up to date · checked \(at)" }
-        } else if name == "Browser" && !UpdateChecker.hasGit { detail = "Installed from a copy, no check available" }
+            if let e = i.error { detail = e } else if i.available { detail = (name == "Bun" ? L("upd.available", ["v": i.latest ?? ""]) : (i.latest ?? L("upd.update_available"))) + " · " + L("upd.checked", ["at": at]) }
+            else { detail = L("upd.up_to_date") + " · " + L("upd.checked", ["at": at]) }
+        } else if name == "Browser" && !UpdateChecker.hasGit { detail = L("upd.no_git") }
         var tr: [NSView] = []
         if i?.available == true, !checking.contains(name) {
-            tr.append(textBtn("Type in Terminal") { [weak self] in self?.typeUpgrade(name) })
+            tr.append(textBtn(L("upd.type_term")) { [weak self] in self?.typeUpgrade(name) })
         } else {
-            let b = textBtn("Check") { [weak self] in self?.check(name, cur) }
+            let b = textBtn(L("upd.check")) { [weak self] in self?.check(name, cur) }
             if checking.contains(name) || (name == "Browser" && !UpdateChecker.hasGit) { b.isEnabled = false }
             tr.append(b)
         }
@@ -485,6 +487,6 @@ final class UpdatesPopover: StatusPopover {
         if !app.visibleTerminal { app.setPane(.terminal, on: true) } else if !app.term.shown { app.term.show() }
         let b64 = Data(cmd.utf8).base64EncodedString()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak app] in app?.term.send(["t": "in", "d": b64]) }
-        ToastCenter.show(ToastSpec(body: "Typed the command in Terminal. Press Enter to run it.", id: "updates"))
+        ToastCenter.show(ToastSpec(body: L("upd.typed"), id: "updates"))
     }
 }

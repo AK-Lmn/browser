@@ -41,61 +41,61 @@ final class Simulator {
     private func fail(_ short: String, details: String) {
         let line = details.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? short
         let body = String((line.isEmpty ? short : line).prefix(140))
-        toast("Simulator error", body, action: ("Copy details", { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(details, forType: .string) }))
-        DispatchQueue.main.async { (NSApp.delegate as? App)?.statusBar.flash("Simulator: \(short)") }
+        toast(L("sim.error"), body, action: (L("sim.copy_details"), { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(details, forType: .string) }))
+        DispatchQueue.main.async { (NSApp.delegate as? App)?.statusBar.flash(L("sim.flash", ["short": short])) }
         running = false
     }
 
     func open(_ url: URL) {
-        if running { toast(nil, "Already opening in the Simulator..."); return }
+        if running { toast(nil, L("sim.already")); return }
         running = true
         let ustr = url.absoluteString
         if Simulator.dryRun {
             let lines = ["xcrun --find simctl", "xcrun simctl list devices booted --json", "xcrun simctl boot <udid>", "open -a Simulator", "xcrun simctl bootstatus <udid>", "xcrun simctl openurl booted \(ustr)"]
             FileHandle.standardError.write(Data(("SIMULATOR_DRYRUN\n" + lines.joined(separator: "\n") + "\n").utf8))
-            toast("Dry run", "Would open \(url.host ?? ustr) in the Simulator"); running = false; return
+            toast(L("sim.dry"), L("sim.dry_body", ["host": url.host ?? ustr])); running = false; return
         }
         q.async { [self] in
             guard FileManager.default.isExecutableFile(atPath: Simulator.xcrun) else {
-                toast("Xcode tools missing", "Xcode command line tools not found. Install Xcode, then run xcode-select --install",
-                      action: ("Copy command", { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("xcode-select --install", forType: .string) }))
+                toast(L("sim.xcode_title"), L("sim.xcode_body"),
+                      action: (L("sim.copy_cmd"), { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("xcode-select --install", forType: .string) }))
                 running = false; return
             }
             let f = run(["--find", "simctl"], timeout: 10)
-            if f.code != 0 { fail("simctl unavailable", details: "simctl unavailable. Install Xcode and open it once to finish setup.\n\nxcrun --find simctl\n\(f.err)"); return }
-            let shown = DispatchWorkItem { [self] in toast(nil, "Opening in iOS Simulator...") }
+            if f.code != 0 { fail(L("sim.f.unavailable"), details: "simctl unavailable. Install Xcode and open it once to finish setup.\n\nxcrun --find simctl\n\(f.err)"); return }
+            let shown = DispatchWorkItem { [self] in toast(nil, L("sim.opening")) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: shown)
             func done() { shown.cancel() }
 
             var target = "booted", name = "Simulator"
             let b = run(["simctl", "list", "devices", "booted", "--json"], timeout: 15)
-            if b.code != 0 { done(); fail("could not list devices", details: "xcrun simctl list devices booted --json\n\(b.err)"); return }
+            if b.code != 0 { done(); fail(L("sim.f.list"), details: "xcrun simctl list devices booted --json\n\(b.err)"); return }
             let booted = Simulator.devices(b.out).filter { $0.runtime.contains("iOS") && $0.state == "Booted" }
             if let d = booted.first { name = d.name }
             else {
                 let a = run(["simctl", "list", "devices", "available", "--json"], timeout: 15)
                 let avail = Simulator.devices(a.out).filter { $0.runtime.contains("iOS") && $0.name.hasPrefix("iPhone") }
                 guard let pick = Simulator.prefer(avail, last: UserDefaults.standard.string(forKey: "sim.lastUDID")) else {
-                    done(); fail("no iPhone simulator", details: "No iPhone simulator is installed. Add one in Xcode > Settings > Platforms"); return
+                    done(); fail(L("sim.f.no_iphone"), details: "No iPhone simulator is installed. Add one in Xcode > Settings > Platforms"); return
                 }
                 name = pick.name; target = pick.udid
-                toast(nil, "Booting \(name)...", sticky: true)
+                toast(nil, L("sim.booting", ["name": name]), sticky: true)
                 let bt = run(["simctl", "boot", pick.udid], timeout: 30)
                 if bt.code != 0 && bt.code != 149 && !bt.err.contains("current state: Booted") {
-                    done(); fail("boot failed", details: "xcrun simctl boot \(pick.udid)\n\(bt.err)"); return
+                    done(); fail(L("sim.f.boot"), details: "xcrun simctl boot \(pick.udid)\n\(bt.err)"); return
                 }
                 UserDefaults.standard.set(pick.udid, forKey: "sim.lastUDID")
             }
             Simulator.openApp()
             if target != "booted" {
                 let bs = run(["simctl", "bootstatus", target], timeout: 60)
-                if bs.timedOut { done(); fail("boot timed out", details: "xcrun simctl bootstatus \(target) did not finish in 60 s"); return }
-                if bs.code != 0 { done(); fail("boot failed", details: "xcrun simctl bootstatus \(target)\n\(bs.err)"); return }
+                if bs.timedOut { done(); fail(L("sim.f.boot_timeout"), details: "xcrun simctl bootstatus \(target) did not finish in 60 s"); return }
+                if bs.code != 0 { done(); fail(L("sim.f.boot"), details: "xcrun simctl bootstatus \(target)\n\(bs.err)"); return }
             }
             let r = run(["simctl", "openurl", target, ustr], timeout: 20)
             done()
-            if r.code != 0 { fail("could not open the page", details: "xcrun simctl openurl \(target) \(ustr)\n\(r.err)"); return }
-            toast(nil, "Opened in \(name)"); running = false
+            if r.code != 0 { fail(L("sim.f.open"), details: "xcrun simctl openurl \(target) \(ustr)\n\(r.err)"); return }
+            toast(nil, L("sim.opened", ["name": name])); running = false
         }
     }
     static func openApp() {
@@ -136,7 +136,7 @@ extension App {
     }
     func openInSimulatorTab(_ t: Tab) {
         guard let u = Simulator.webURL(for: tabURL(t)) else {
-            ToastCenter.show(ToastSpec(body: "Only web pages (http/https) can open in the Simulator", id: "sim")); return
+            ToastCenter.show(ToastSpec(body: L("toast.sim_web_only"), id: "sim")); return
         }
         Simulator.shared.open(u)
     }

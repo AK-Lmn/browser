@@ -164,7 +164,8 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         }
         p.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
             self?.proc = nil; self?.stdin = nil
-            self?.web.evaluateJavaScript("window.__term && window.__term.exit('(terminal stopped)')")
+            let msg = (try? String(data: JSONSerialization.data(withJSONObject: [L("term.stopped")]), encoding: .utf8)).flatMap { $0 }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
+            self?.web.evaluateJavaScript("window.__term && window.__term.exit(\(msg))")
         } }
         do { try p.run(); proc = p } catch { return }
         pageReady = false

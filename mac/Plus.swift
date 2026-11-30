@@ -127,7 +127,9 @@ final class ChipButton: Pressable {
         let icon = NSImageView(image: sym(symbol, 14, .medium) ?? NSImage()); icon.contentTintColor = Theme.text2
         icon.translatesAutoresizingMaskIntoConstraints = false
         let l = label(title, size: 14, weight: .medium)
-        let st = NSStackView(views: [icon, l]); st.spacing = 6; st.alignment = .centerY
+        l.isHidden = true   // icon-first: the name lives in the tooltip and the VoiceOver label
+        toolTip = title
+        let st = NSStackView(views: [icon, l]); st.spacing = 0; st.alignment = .centerY
         st.translatesAutoresizingMaskIntoConstraints = false
         addSubview(st)
         NSLayoutConstraint.activate([
@@ -198,7 +200,7 @@ final class AskComposer: Surface, NSTextViewDelegate {
     var onSend: ((String) -> Void)?
     let text = NSTextView()
     private let scroll = NSScrollView()
-    private let placeholder = label("Ask anything. Opens chat.flisk.si in a new tab", size: 14, color: Theme.text3)
+    private let placeholder = label(L("plus.ask_ph", ["host": "chat.flisk.si"]), size: 14, color: Theme.text3)
     private let send = Pressable()
     private var arrow: NSImageView!
     private var h: NSLayoutConstraint!
@@ -212,15 +214,15 @@ final class AskComposer: Surface, NSTextViewDelegate {
         text.textContainer?.lineFragmentPadding = 0
         text.isVerticallyResizable = true; text.isHorizontallyResizable = false
         text.autoresizingMask = [.width]
-        text.setAccessibilityLabel("Ask anything")
+        text.setAccessibilityLabel(L("plus.ask_ax"))
         scroll.documentView = text; scroll.drawsBackground = false; scroll.hasVerticalScroller = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
         placeholder.lineBreakMode = .byTruncatingTail; placeholder.isEnabled = false
-        let caption = label("No key. Nothing stored.", size: 12, color: Theme.text3)
+        let caption = label(L("plus.ask_caption"), size: 12, color: Theme.text3)
         send.radius = 15; send.onClick = { [weak self] in self?.fire() }
         arrow = NSImageView(image: sym("arrow.up", 14, .semibold) ?? NSImage()); arrow.translatesAutoresizingMaskIntoConstraints = false
         send.addSubview(arrow); send.translatesAutoresizingMaskIntoConstraints = false
-        send.setAccessibilityRole(.button); send.setAccessibilityLabel("Send")
+        send.setAccessibilityRole(.button); send.setAccessibilityLabel(L("tip.send")); send.toolTip = L("tip.send")
         [scroll, placeholder, caption, send].forEach(addSubview)
         h = scroll.heightAnchor.constraint(equalToConstant: 22)
         NSLayoutConstraint.activate([
@@ -312,8 +314,8 @@ final class PlusPopover: NSPopover {
     }
     private func full(_ v: NSView) { stack.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
     private func caps(_ s: String) -> NSTextField {
-        let l = label(s.uppercased(), size: 12, weight: .semibold, color: Theme.text3)
-        l.attributedStringValue = NSAttributedString(string: s.uppercased(), attributes: [.kern: 0.6, .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text3])
+        let l = label(Localizer.shared.caps(s), size: 12, weight: .semibold, color: Theme.text3)
+        l.attributedStringValue = NSAttributedString(string: Localizer.shared.caps(s), attributes: Localizer.shared.allowsCaps ? [.kern: 0.6, .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text3] : [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text3])
         return l
     }
 
@@ -325,35 +327,34 @@ final class PlusPopover: NSPopover {
 
         // A: today
         let head = NSTextField(labelWithAttributedString: {
-            let a = NSMutableAttributedString(string: "TODAY  ", attributes: [.kern: 0.6, .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text3])
-            a.append(NSAttributedString(string: "local only, resets at midnight", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text2]))
+            let a = NSMutableAttributedString(string: Localizer.shared.caps(L("plus.today")) + "  ", attributes: (Localizer.shared.allowsCaps ? [.kern: 0.6] : [:]).merging([.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text3]) { $1 })
+            a.append(NSAttributedString(string: L("plus.today_note"), attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text2]))
             return a }())
         head.translatesAutoresizingMaskIntoConstraints = false
         full(head)
         let fastRatio = d.loads == 0 ? 0 : CGFloat(d.fast) / CGFloat(d.loads)
-        full(MeterRow(symbol: "arrow.down.circle", title: "Loads today", subtitle: "\(d.loads) pages, \(d.errors) errors", value: "\(d.loads)", ratio: fastRatio, warn: d.errors > 0 && fastRatio < 0.5))
-        full(MeterRow(symbol: "shield.lefthalf.filled", title: "Trackers blocked",
-                      subtitle: blocking ? "counted from \(App.trackerDomains.count) known domains" : "blocking is off",
-                      value: blocking ? "\(d.blocked)" : "off", ratio: blocking ? CGFloat(d.blocked) / CGFloat(max(d.blocked, 50)) : 0, warn: !blocking))
+        full(MeterRow(symbol: "arrow.down.circle", title: L("plus.loads"), subtitle: L("plus.loads_sub", ["pages": d.loads, "errors": d.errors]), value: "\(d.loads)", ratio: fastRatio, warn: d.errors > 0 && fastRatio < 0.5))
+        full(MeterRow(symbol: "shield.lefthalf.filled", title: L("plus.trackers"),
+                      subtitle: blocking ? L("plus.trackers_sub", ["n": App.trackerDomains.count]) : L("plus.trackers_off"),
+                      value: blocking ? "\(d.blocked)" : L("plus.off"), ratio: blocking ? CGFloat(d.blocked) / CGFloat(max(d.blocked, 50)) : 0, warn: !blocking))
         let t = d.msSaved >= 1000 ? String(format: "%.1f s", Double(d.msSaved) / 1000) : "\(d.msSaved) ms"
-        full(MeterRow(symbol: "bolt", title: "Time saved", subtitle: "estimate, ~\(DayStats.msPerBlocked) ms each", value: t, ratio: min(1, CGFloat(d.msSaved) / 5000), warn: false))
+        full(MeterRow(symbol: "bolt", title: L("plus.saved"), subtitle: L("plus.saved_sub", ["ms": DayStats.msPerBlocked]), value: t, ratio: min(1, CGFloat(d.msSaved) / 5000), warn: false))
 
         // B: chips (2x2 so labels never clip)
-        full(caps("Open"))
-        let r1 = NSStackView(views: [chip("magnifyingglass", "Search", "https://search.flisk.si/"), chip("mappin.and.ellipse", "Maps", "https://maps.flisk.si/")])
-        let r2 = NSStackView(views: [chip("cloud.sun", "Weather", "weather"),
-                                     ChipButton(symbol: "globe", title: "Website") { [weak self] in
+        let r1 = NSStackView(views: [chip("magnifyingglass", L("chip.search"), "https://search.flisk.si/"), chip("map", L("chip.maps"), "https://maps.flisk.si/"),
+                                     chip("cloud.sun", L("chip.weather"), "weather"),
+                                     ChipButton(symbol: "globe", title: L("chip.website")) { [weak self] in
                                         guard let s = self else { return }
                                         let q = s.ask.string; s.ask.clear(); s.performClose(nil); s.app.openChip("site", q) }])
-        for r in [r1, r2] { r.distribution = .fillEqually; r.spacing = 6; r.translatesAutoresizingMaskIntoConstraints = false; full(r) }
+        for r in [r1] { r.distribution = .fillEqually; r.spacing = 6; r.translatesAutoresizingMaskIntoConstraints = false; full(r) }
 
         // C: rows
         let sw = NSSwitch(); sw.state = blocking ? .on : .off; sw.target = self; sw.action = #selector(flip(_:)); blockSwitch = sw
-        full(ListRow(symbol: "puzzlepiece.extension", title: "MCP server", subtitle: "engine/mcp.ts: search, fetch_page, browser_stats", trailing: nil) { [weak self] in
+        full(ListRow(symbol: "puzzlepiece.extension", title: L("plus.mcp"), subtitle: L("plus.mcp_sub"), trailing: nil) { [weak self] in
             self?.performClose(nil); self?.app.showMCP() })
-        full(ListRow(symbol: "shield", title: "Tracker blocking", subtitle: blocking ? "ON, \(App.trackerDomains.count) domains" : "OFF", trailing: sw, keycaps: ["\u{2318}", "B"]) { [weak self] in
+        full(ListRow(symbol: "shield", title: L("plus.block"), subtitle: blocking ? L("plus.block_on", ["n": App.trackerDomains.count]) : L("plus.block_off"), trailing: sw, keycaps: ["\u{2318}", "B"]) { [weak self] in
             self?.flip(nil) })
-        full(ListRow(symbol: "chart.bar", title: "Local stats", subtitle: "stats.jsonl on this Mac", trailing: nil, keycaps: ["\u{2318}", "Y"]) { [weak self] in
+        full(ListRow(symbol: "chart.bar", title: L("plus.stats"), subtitle: L("plus.stats_sub"), trailing: nil, keycaps: ["\u{2318}", "Y"]) { [weak self] in
             self?.performClose(nil); self?.app.showStats() })
 
         // D: strip
@@ -361,26 +362,24 @@ final class PlusPopover: NSPopover {
         func tile(_ s: String, _ title: String, _ f: @escaping () -> Void) -> Pressable {
             let p = Pressable(); p.radius = 10; p.onClick = f
             let i = NSImageView(image: sym(s, 22) ?? NSImage()); i.contentTintColor = Theme.text2; i.translatesAutoresizingMaskIntoConstraints = false
-            let l = label(title, size: 12, color: Theme.text2); l.alignment = .center
-            p.addSubview(i); p.addSubview(l)
-            NSLayoutConstraint.activate([p.heightAnchor.constraint(equalToConstant: 56),
-                i.centerXAnchor.constraint(equalTo: p.centerXAnchor), i.topAnchor.constraint(equalTo: p.topAnchor, constant: 7),
-                l.centerXAnchor.constraint(equalTo: p.centerXAnchor), l.bottomAnchor.constraint(equalTo: p.bottomAnchor, constant: -6),
-                l.leadingAnchor.constraint(greaterThanOrEqualTo: p.leadingAnchor, constant: 2)])
-            p.setAccessibilityRole(.button); p.setAccessibilityLabel(title)
+            p.addSubview(i)
+            NSLayoutConstraint.activate([p.heightAnchor.constraint(equalToConstant: 44),
+                i.centerXAnchor.constraint(equalTo: p.centerXAnchor), i.centerYAnchor.constraint(equalTo: p.centerYAnchor)])
+            p.setAccessibilityRole(.button); p.setAccessibilityLabel(title); p.toolTip = title
             return p
         }
-        strip.addArrangedSubview(tile("chart.bar.doc.horizontal", "Stats") { [weak self] in self?.performClose(nil); self?.app.showStats() })
-        strip.addArrangedSubview(tile("pin", "Pin tab") { [weak self] in self?.performClose(nil); self?.app.togglePin() })
-        strip.addArrangedSubview(tile("bolt.horizontal", app.bunMode ? "Parallel" : "WebKit") { [weak self] in self?.performClose(nil); self?.app.toggleEngine() })
+        let pinned = app.tabs.indices.contains(app.cur) && app.tab.pinned
+        strip.addArrangedSubview(tile("chart.bar.doc.horizontal", L("tip.stats")) { [weak self] in self?.performClose(nil); self?.app.showStats() })
+        strip.addArrangedSubview(tile(pinned ? "pin.slash" : "pin", L("tip.pin")) { [weak self] in self?.performClose(nil); self?.app.togglePin() })
+        strip.addArrangedSubview(tile(app.bunMode ? "bolt.horizontal.fill" : "bolt.horizontal", app.bunMode ? L("tip.engine_auto") : L("tip.engine_webkit")) { [weak self] in self?.performClose(nil); self?.app.toggleEngine() })
         let badge = Surface(); badge.radius = 11; badge.fill = dyn(0x000000, 0xFFFFFF, a: 0.10)
-        let bl = label("No account", size: 11, weight: .semibold, color: Theme.text2)
+        let bl = label(L("plus.no_account"), size: 11, weight: .semibold, color: Theme.text2)
         badge.addSubview(bl)
         NSLayoutConstraint.activate([badge.heightAnchor.constraint(equalToConstant: 22), bl.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
             bl.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 10), bl.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -10)])
         full(strip)
         stack.addArrangedSubview(badge)
-        badge.setAccessibilityLabel("Local, no account")
+        badge.setAccessibilityLabel(L("plus.no_account_ax"))
 
         // E: composer
         full(ask)

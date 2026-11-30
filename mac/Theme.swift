@@ -84,7 +84,7 @@ func label(_ s: String = "", size: CGFloat = 13, weight: NSFont.Weight = .regula
 }
 
 func sym(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, desc: String? = nil) -> NSImage? {
-    NSImage(systemSymbolName: name, accessibilityDescription: desc ?? name)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
+    NSImage(systemSymbolName: name, accessibilityDescription: desc)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
 }
 
 /// Flat button with a hover fill. Used for toolbar icons, toast close, pill buttons.
@@ -98,10 +98,15 @@ final class HoverButton: NSButton {
         self.init(frame: .zero)
         image = sym(name, size, weight, desc: label)
         imagePosition = .imageOnly; contentTintColor = Theme.text2
-        setAccessibilityLabel(label)
+        setAccessibilityLabel(label); toolTip = label
         widthAnchor.constraint(equalToConstant: box).isActive = true
         heightAnchor.constraint(equalToConstant: box).isActive = true
         layer?.cornerRadius = 7
+    }
+    /// Icon-only button whose tooltip and VoiceOver label both come from one localized key, kept in step with the language.
+    convenience init(symbol name: String, key: String, args: [String: Any] = [:], size: CGFloat = 14, weight: NSFont.Weight = .regular, box: CGFloat = 28) {
+        self.init(symbol: name, label: L(key, args), size: size, weight: weight, box: box)
+        LocalizedTip.bind(self, key, args: args)
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -114,7 +119,7 @@ final class HoverButton: NSButton {
     @objc private func fire() { onClick?() }
     override var isEnabled: Bool { didSet { alphaValue = isEnabled ? 1 : 0.35 } }
     func setSymbol(_ name: String, _ label: String, size: CGFloat = 14, weight: NSFont.Weight = .regular) {
-        image = sym(name, size, weight, desc: label); setAccessibilityLabel(label)
+        image = sym(name, size, weight, desc: label); setAccessibilityLabel(label); toolTip = label
     }
     func paint() { layer?.backgroundColor = cg(hovering ? (hoverFill ?? restFill) : restFill) }
     override func viewDidChangeEffectiveAppearance() { paint() }

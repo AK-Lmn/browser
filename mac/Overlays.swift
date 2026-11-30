@@ -57,7 +57,7 @@ final class ToastView: Surface {
             stack.addArrangedSubview(p); stack.setCustomSpacing(16, after: stack.arrangedSubviews[stack.arrangedSubviews.count - 2])
             p.widthAnchor.constraint(equalToConstant: 340 - 32).isActive = true
         }
-        let x = HoverButton(symbol: "xmark", label: "Dismiss", size: 11, weight: .semibold, box: 20)
+        let x = HoverButton(symbol: "xmark", key: "tip.dismiss", size: 11, weight: .semibold, box: 20)
         x.onClick = { [weak self] in self?.onClose() }
         addSubview(stack); addSubview(x)
         NSLayoutConstraint.activate([
@@ -203,7 +203,8 @@ final class PaletteRow: NSView {
             p.lineWidth = 1; p.setLineDash([4, 3], count: 2, phase: 0); Theme.cardBorder.setStroke(); p.stroke()
         }
         // glyph, centered in a 36pt column
-        let cx = box.minX + 22, cy = bounds.midY
+        let rtl = Localizer.shared.isRTL
+        let cx = rtl ? box.maxX - 22 : box.minX + 22, cy = bounds.midY
         switch it.kind {
         case .tab:
             let d = NSRect(x: cx - 4, y: cy - 4, width: 8, height: 8)
@@ -222,17 +223,17 @@ final class PaletteRow: NSView {
                 img.draw(in: NSRect(x: cx - 6, y: cy - 6, width: 12, height: 12).fitting(img.size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
         }
-        let tx = box.minX + 48
-        var trailing = box.maxX - 14
-        if let sc = it.shortcut {
+        var lo = rtl ? box.minX + 14 : box.minX + 48, hi = rtl ? box.maxX - 48 : box.maxX - 14
+        if let sc = it.shortcut {   // shortcuts stay left-to-right; in a right-to-left layout they sit at the left edge
             let a: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: Theme.text3]
             let s = NSAttributedString(string: sc, attributes: a), w = s.size().width
-            s.draw(at: NSPoint(x: trailing - w, y: cy - s.size().height / 2)); trailing -= w + 10
+            if rtl { s.draw(at: NSPoint(x: lo, y: cy - s.size().height / 2)); lo += w + 10 } else { s.draw(at: NSPoint(x: hi - w, y: cy - s.size().height / 2)); hi -= w + 10 }
         }
-        let w = max(20, trailing - tx)
+        let tx = lo
+        let w = max(20, hi - lo)
         let ta: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14.5, weight: .medium), .foregroundColor: Theme.text]
         let sa: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.text3]
-        let ps = NSMutableParagraphStyle(); ps.lineBreakMode = .byTruncatingTail
+        let ps = NSMutableParagraphStyle(); ps.lineBreakMode = .byTruncatingTail; ps.alignment = .natural; ps.baseWritingDirection = .natural
         let t = NSAttributedString(string: it.title, attributes: ta.merging([.paragraphStyle: ps]) { $1 })
         if let sub = it.subtitle, !sub.isEmpty {
             let s = NSAttributedString(string: sub, attributes: sa.merging([.paragraphStyle: ps]) { $1 })
@@ -282,9 +283,9 @@ final class PaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NST
         mag.translatesAutoresizingMaskIntoConstraints = false
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
         field.font = .systemFont(ofSize: 17); field.placeholderAttributedString = NSAttributedString(
-            string: "Search tabs and commands", attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Theme.text3])
+            string: L("pal.search"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Theme.text3])
         field.textColor = Theme.text; field.delegate = self; field.translatesAutoresizingMaskIntoConstraints = false
-        field.setAccessibilityLabel("Command palette search")
+        field.setAccessibilityLabel(L("pal.search_ax"))
         let esc = Keycap("esc", size: 11, h: 22); esc.widthAnchor.constraint(equalToConstant: 38).isActive = true
         let line = Surface(); line.fill = Theme.hairline
         table.addTableColumn(NSTableColumn(identifier: .init("p"))); table.headerView = nil
@@ -309,7 +310,11 @@ final class PaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NST
             scroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -4),
         ])
-        setAccessibilityRole(.group); setAccessibilityLabel("Command palette")
+        setAccessibilityRole(.group); setAccessibilityLabel(L("pal.ax"))
+    }
+    func relocalize() {
+        field.placeholderAttributedString = NSAttributedString(string: L("pal.search"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Theme.text3])
+        field.setAccessibilityLabel(L("pal.search_ax")); setAccessibilityLabel(L("pal.ax"))
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -368,8 +373,8 @@ final class PaletteView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NST
         entries = []
         if q.isEmpty {
             let tabs = all.filter { $0.kind == .tab }, cmds = all.filter { $0.kind == .command }
-            if !tabs.isEmpty { entries.append(.header("Tabs")); entries += tabs.map { .item($0) } }
-            if !cmds.isEmpty { entries.append(.header("Commands")); entries += cmds.map { .item($0) } }
+            if !tabs.isEmpty { entries.append(.header(L("pal.tabs"))); entries += tabs.map { .item($0) } }
+            if !cmds.isEmpty { entries.append(.header(L("pal.commands"))); entries += cmds.map { .item($0) } }
         } else {
             var scored: [(PaletteItem, Int)] = []
             for it in all where it.kind != .create {
@@ -466,20 +471,20 @@ final class TipModal: Surface {
         ])
         // left pane
         let bulb = NSImageView(image: sym("lightbulb", 14) ?? NSImage()); bulb.contentTintColor = Theme.text2; bulb.translatesAutoresizingMaskIntoConstraints = false
-        let tip = label("Tip", size: 13, color: Theme.text2)
-        let t1 = label("Jump to a tab", size: 28, weight: .semibold)
-        let with = label("with", size: 28, weight: .semibold)
+        let tip = label(L("tip.label"), size: 13, color: Theme.text2)
+        let t1 = label(L("tip.title"), size: 28, weight: .semibold)
+        let with = label(L("tip.with"), size: 28, weight: .semibold)
         let chip = Surface(); chip.fill = Theme.inlineKeyBG; chip.radius = 8
         let chipL = label("⌘K", size: 15, weight: .semibold, color: .white); chip.addSubview(chipL)
         func para(_ s: String, _ size: CGFloat) -> NSTextField {
             let l = NSTextField(wrappingLabelWithString: s); l.font = .systemFont(ofSize: size); l.textColor = Theme.text2
             l.preferredMaxLayoutWidth = 308; l.translatesAutoresizingMaskIntoConstraints = false; return l
         }
-        let p1 = para("Search open tabs, switch engines, pin a page, or open a new one, all without leaving the keyboard.", 15)
-        let p2 = para("Change the shortcut later in the Tab menu.", 14)
-        let got = pill("Got it", height: 38, size: 15, radius: 9)
+        let p1 = para(L("tip.p1"), 15)
+        let p2 = para(L("tip.p2"), 14)
+        let got = pill(L("tip.got_it"), height: 38, size: 15, radius: 9)
         got.onClick = { [weak self] in self?.dismiss() }
-        let x = HoverButton(symbol: "xmark", label: "Close tip", size: 14, box: 24)
+        let x = HoverButton(symbol: "xmark", key: "tip.close", size: 14, box: 24)
         x.onClick = { [weak self] in self?.dismiss() }
         [bulb, tip, t1, with, chip, p1, p2, got].forEach { body.addSubview($0) }
         body.addSubview(x)
@@ -503,7 +508,7 @@ final class TipModal: Surface {
         let mag = NSImageView(image: sym("magnifyingglass", 13) ?? NSImage()); mag.contentTintColor = Theme.text2; mag.translatesAutoresizingMaskIntoConstraints = false
         let items = [PaletteItem(id: "m1", kind: .tab, title: "git workflow notes", subtitle: "github.com", isCurrent: true),
                      PaletteItem(id: "m2", kind: .tab, title: "Git - Documentation", subtitle: "git-scm.com"),
-                     PaletteItem(id: "m3", kind: .create, title: "Open \"git\"")]
+                     PaletteItem(id: "m3", kind: .create, title: L("cmd.open_q", ["q": "git"]))]
         var rowViews: [PaletteRow] = []
         for it in items { let r = PaletteRow(); r.mock = true; r.configure(it, selected: it.id == "m1"); r.translatesAutoresizingMaskIntoConstraints = false; rowViews.append(r) }
         let rows = NSStackView(views: rowViews); rows.orientation = .vertical; rows.spacing = 0; rows.translatesAutoresizingMaskIntoConstraints = false
@@ -522,7 +527,7 @@ final class TipModal: Surface {
             rows.trailingAnchor.constraint(equalTo: mock.trailingAnchor), rows.bottomAnchor.constraint(equalTo: mock.bottomAnchor, constant: -6),
             rowViews[0].heightAnchor.constraint(equalToConstant: 52), rowViews[1].heightAnchor.constraint(equalToConstant: 52), rowViews[2].heightAnchor.constraint(equalToConstant: 40),
         ])
-        setAccessibilityRole(.group); setAccessibilityLabel("Tip: Jump to a tab with Command K")
+        setAccessibilityRole(.group); setAccessibilityLabel(L("tip.ax"))
     }
     required init?(coder: NSCoder) { fatalError() }
 

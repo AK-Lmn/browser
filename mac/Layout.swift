@@ -12,13 +12,13 @@ enum LayoutID: String, CaseIterable {
     case A, B, C, D, E, F, G
     var spec: LayoutSpec {
         switch self {
-        case .A: return LayoutSpec(id: self, title: "Browser", blurb: "Just the page", term: nil, chat: nil, sidebar: true)
-        case .B: return LayoutSpec(id: self, title: "Browser + Terminal", blurb: "Shell under the page", term: .bottom, chat: nil, sidebar: true)
-        case .C: return LayoutSpec(id: self, title: "Browser + Chat", blurb: "Side chat on the right", term: nil, chat: .right, sidebar: true)
-        case .D: return LayoutSpec(id: self, title: "Browser + Terminal + Chat", blurb: "Everything at once", term: .bottom, chat: .right, sidebar: true)
-        case .E: return LayoutSpec(id: self, title: "Terminal | Browser", blurb: "Terminal left, page right", term: .left, chat: nil, sidebar: true)
-        case .F: return LayoutSpec(id: self, title: "Chat first", blurb: "Big chat, small page", term: nil, chat: .left, sidebar: true)
-        case .G: return LayoutSpec(id: self, title: "Focus", blurb: "Page only, no sidebar", term: nil, chat: nil, sidebar: false)
+        case .A: return LayoutSpec(id: self, title: L("layout.A.title"), blurb: L("layout.A.blurb"), term: nil, chat: nil, sidebar: true)
+        case .B: return LayoutSpec(id: self, title: L("layout.B.title"), blurb: L("layout.B.blurb"), term: .bottom, chat: nil, sidebar: true)
+        case .C: return LayoutSpec(id: self, title: L("layout.C.title"), blurb: L("layout.C.blurb"), term: nil, chat: .right, sidebar: true)
+        case .D: return LayoutSpec(id: self, title: L("layout.D.title"), blurb: L("layout.D.blurb"), term: .bottom, chat: .right, sidebar: true)
+        case .E: return LayoutSpec(id: self, title: L("layout.E.title"), blurb: L("layout.E.blurb"), term: .left, chat: nil, sidebar: true)
+        case .F: return LayoutSpec(id: self, title: L("layout.F.title"), blurb: L("layout.F.blurb"), term: nil, chat: .left, sidebar: true)
+        case .G: return LayoutSpec(id: self, title: L("layout.G.title"), blurb: L("layout.G.blurb"), term: nil, chat: nil, sidebar: false)
         }
     }
     /// Closest named layout for a set of visible panes (used by the Tools menu and cmd+J / cmd+;).
@@ -128,6 +128,10 @@ extension App {
     /// First launch: chooser first, then the cmd+K tip. Later launches: chooser only when the user asked for it.
     func showFirstRunUI(in root: NSView) {
         let d = UserDefaults.standard
+        if !d.bool(forKey: "greeter.seen") && ProcessInfo.processInfo.environment["BROWSER_DEMO"] == nil && LanguagePicker.current == nil {
+            LanguagePicker.show(in: root, app: self) { [weak self] in self?.showFirstRunUI(in: root) }   // greeter first, then the layout chooser and the tip
+            return
+        }
         if !d.bool(forKey: App.chosenKey) || d.bool(forKey: App.showOnLaunchKey) {
             if LayoutChooser.current == nil {
                 LayoutChooser.show(in: root, app: self) { TipModal.showIfFirstRun(in: root) }
@@ -202,7 +206,7 @@ final class LayoutCard: Surface {
             b.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 1), b.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6), b.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             widthAnchor.constraint(equalToConstant: 156), heightAnchor.constraint(equalToConstant: 170),
         ])
-        setAccessibilityRole(.button); setAccessibilityLabel("Layout \(s.id.rawValue): \(s.title)")
+        setAccessibilityRole(.button); setAccessibilityLabel(L("layout.card_ax", ["id": s.id.rawValue, "title": s.title]))
     }
     required init?(coder: NSCoder) { fatalError() }
     override func updateTrackingAreas() {
@@ -254,8 +258,8 @@ final class LayoutChooser: Surface {
         ])
         for v in [body, ring] { NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: card.leadingAnchor), v.trailingAnchor.constraint(equalTo: card.trailingAnchor),
                                                               v.topAnchor.constraint(equalTo: card.topAnchor), v.bottomAnchor.constraint(equalTo: card.bottomAnchor)]) }
-        let h = label("Choose your layout", size: 22, weight: .semibold)
-        let sub = label("Mix browser, terminal and chat. Change it any time with \u{21E7}\u{2318}L.", size: 13, color: Theme.text2)
+        let h = label(L("layout.heading"), size: 22, weight: .semibold)
+        let sub = label(L("layout.sub", ["keys": "\u{21E7}\u{2318}L"]), size: 13, color: Theme.text2)
         body.addSubview(h); body.addSubview(sub)
         NSLayoutConstraint.activate([
             h.topAnchor.constraint(equalTo: body.topAnchor, constant: 24), h.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 28),
@@ -275,17 +279,17 @@ final class LayoutChooser: Surface {
                 c.topAnchor.constraint(equalTo: body.topAnchor, constant: 88 + CGFloat(row) * (170 + gy)),
             ])
         }
-        let check = NSButton(checkboxWithTitle: "Show this on every launch", target: self, action: #selector(toggleLaunch(_:)))
+        let check = NSButton(checkboxWithTitle: L("layout.every_launch"), target: self, action: #selector(toggleLaunch(_:)))
         check.state = UserDefaults.standard.bool(forKey: App.showOnLaunchKey) ? .on : .off
         check.translatesAutoresizingMaskIntoConstraints = false
-        let foot = label("A to G choose  \u{00B7}  arrows move  \u{00B7}  Enter apply  \u{00B7}  Esc close", size: 12, color: Theme.text3)
+        let foot = label(L("layout.foot"), size: 12, color: Theme.text3)
         body.addSubview(check); body.addSubview(foot)
         NSLayoutConstraint.activate([
             check.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 28), check.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -20),
             foot.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -28), foot.centerYAnchor.constraint(equalTo: check.centerYAnchor),
         ])
         setHi(hi)
-        setAccessibilityRole(.group); setAccessibilityLabel("Choose your layout, A to G")
+        setAccessibilityRole(.group); setAccessibilityLabel(L("layout.ax"))
     }
     required init?(coder: NSCoder) { fatalError() }
 

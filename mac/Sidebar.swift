@@ -206,13 +206,13 @@ final class RowCell: NSView {
         case .newTab:
             divider = true
             let p = RowCell.symbol("plus", 15, .light, .tertiaryLabelColor)
-            let l = label("New Tab", .regular, .secondaryLabelColor)
+            let l = label(L("row.new_tab"), .regular, .secondaryLabelColor)
             addSubview(p); addSubview(l)
             NSLayoutConstraint.activate([
                 p.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), p.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2), p.widthAnchor.constraint(equalToConstant: 16),
                 l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 40), l.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2),
             ])
-            setAccessibilityLabel("New Tab")
+            setAccessibilityLabel(L("row.new_tab"))
         case .folder(let f):
             let g = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
             g.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor)
@@ -227,8 +227,8 @@ final class RowCell: NSView {
                 ch.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
             ])
             let m = NSMenu()
-            let r = m.addItem(withTitle: "Rename Folder", action: #selector(App.menuRenameFolder(_:)), keyEquivalent: ""); r.target = app; r.representedObject = f.id
-            let d = m.addItem(withTitle: "Delete Folder", action: #selector(App.menuDeleteFolder(_:)), keyEquivalent: ""); d.target = app; d.representedObject = f.id
+            let r = m.addItem(withTitle: L("ctx.folder.rename"), action: #selector(App.menuRenameFolder(_:)), keyEquivalent: ""); r.target = app; r.representedObject = f.id
+            let d = m.addItem(withTitle: L("ctx.folder.delete"), action: #selector(App.menuDeleteFolder(_:)), keyEquivalent: ""); d.target = app; d.representedObject = f.id
             menu = m
             setAccessibilityLabel(f.name)
         case .tab(let t, let indent):
@@ -237,7 +237,8 @@ final class RowCell: NSView {
             let l = label(t.title, .regular, current ? .labelColor : NSColor.labelColor.withAlphaComponent(0.85))
             let x = TabButton(title: "", target: app, action: #selector(App.closeRow(_:)))
             x.tabID = t.id; x.isBordered = false; x.contentTintColor = .tertiaryLabelColor
-            x.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+            x.toolTip = L("tip.close_tab"); x.setAccessibilityLabel(L("tip.close_tab"))
+            x.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
             x.imagePosition = .imageOnly; x.translatesAutoresizingMaskIntoConstraints = false
             x.isHidden = !current; closeBtn = x
             addSubview(ic); addSubview(l); addSubview(x)

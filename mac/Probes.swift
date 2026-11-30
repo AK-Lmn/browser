@@ -134,7 +134,7 @@ final class KeepAwake {
     enum Span: CaseIterable {
         case m30, h1, h4, untilOff
         var seconds: Int? { switch self { case .m30: return 1800; case .h1: return 3600; case .h4: return 14400; case .untilOff: return nil } }
-        var title: String { switch self { case .m30: return "30 minutes"; case .h1: return "1 hour"; case .h4: return "4 hours"; case .untilOff: return "Until I turn it off" } }
+        var title: String { switch self { case .m30: return L("awake.m30"); case .h1: return L("awake.h1"); case .h4: return L("awake.h4"); case .untilOff: return L("awake.until_off") } }
     }
     private var proc: Process?
     private(set) var until: Date?
@@ -196,22 +196,22 @@ final class UpdateChecker {
         URLSession(configuration: cfg).dataTask(with: req) { data, resp, err in
             info.checkedAt = Date()
             if let err = err { info.error = err.localizedDescription }
-            else if let h = resp as? HTTPURLResponse, h.statusCode != 200 { info.error = h.statusCode == 403 ? "GitHub rate limit, try later" : "GitHub answered \(h.statusCode)" }
+            else if let h = resp as? HTTPURLResponse, h.statusCode != 200 { info.error = h.statusCode == 403 ? L("upd.rate_limit") : L("upd.github_status", ["code": h.statusCode]) }
             else if let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let tag = o["tag_name"] as? String {
                 info.latest = tag.replacingOccurrences(of: "bun-v", with: "")
-            } else { info.error = "Unexpected answer" }
+            } else { info.error = L("upd.unexpected") }
             DispatchQueue.main.async { done(info) }
         }.resume()
     }
     func checkApp(current: String, done: @escaping (UpdateInfo) -> Void) {
         var info = UpdateInfo(name: "Browser", current: current)
         DispatchQueue.global(qos: .utility).async {
-            if !UpdateChecker.hasGit { info.error = "Installed from a copy, no check available" }
+            if !UpdateChecker.hasGit { info.error = L("upd.no_git") }
             else {
                 let root = UpdateChecker.repoRoot.path
                 _ = runTool("/usr/bin/git", ["-C", root, "fetch", "--quiet"], timeout: 15)
                 let n = runTool("/usr/bin/git", ["-C", root, "rev-list", "--count", "HEAD..@{u}"]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if let k = Int(n) { info.behind = k; info.latest = k > 0 ? "\(k) new commit\(k == 1 ? "" : "s")" : nil } else { info.error = "No upstream branch to compare with" }
+                if let k = Int(n) { info.behind = k; info.latest = k > 0 ? L("upd.commits", ["n": k]) : nil } else { info.error = L("upd.no_upstream") }
             }
             info.checkedAt = Date()
             DispatchQueue.main.async { done(info) }
@@ -267,28 +267,28 @@ extension App {
         var rows: [ConnectionRow] = []
         let running = engine?.isRunning == true, s = connSnap
         if running && s.engineUp {
-            rows.append(ConnectionRow(id: "engine", title: "Bun engine", detail: "127.0.0.1:7777 · pid \(engine!.processIdentifier)" + (bunMode && tabs.indices.contains(cur) && tab.fellBack ? " · last page needed WebKit" : ""),
+            rows.append(ConnectionRow(id: "engine", title: L("conn.engine"), detail: L("conn.engine_up", ["pid": engine!.processIdentifier]) + (bunMode && tabs.indices.contains(cur) && tab.fellBack ? " · " + L("conn.last_needed_webkit") : ""),
                                       state: bunMode && tabs.indices.contains(cur) && tab.fellBack ? .warn : .ok,
-                                      action: ("Stop", { [weak self] in self?.stopEngine() })))
+                                      action: (L("conn.stop"), { [weak self] in self?.stopEngine() })))
         } else if running {
-            rows.append(ConnectionRow(id: "engine", title: "Bun engine", detail: "Process running, port 7777 not answering", state: .warn, action: ("Restart", { [weak self] in self?.restartEngine() })))
+            rows.append(ConnectionRow(id: "engine", title: L("conn.engine"), detail: L("conn.engine_noanswer"), state: .warn, action: (L("conn.restart"), { [weak self] in self?.restartEngine() })))
         } else if let h = s.engineHeldBy {
-            rows.append(ConnectionRow(id: "engine", title: "Bun engine", detail: "Port 7777 in use by \(h)", state: .error, action: ("Start", { [weak self] in self?.restartEngine() })))
+            rows.append(ConnectionRow(id: "engine", title: L("conn.engine"), detail: L("conn.port_busy", ["holder": h]), state: .error, action: (L("conn.start"), { [weak self] in self?.restartEngine() })))
         } else {
-            rows.append(ConnectionRow(id: "engine", title: "Bun engine", detail: engineExit.map { "Stopped · \($0)" } ?? "Off", state: .off, action: ("Start", { [weak self] in self?.restartEngine() })))
+            rows.append(ConnectionRow(id: "engine", title: L("conn.engine"), detail: engineExit.map { L("conn.stopped", ["why": $0]) } ?? L("conn.off"), state: .off, action: (L("conn.start"), { [weak self] in self?.restartEngine() })))
         }
         if let p = term.proc, p.isRunning {
-            rows.append(ConnectionRow(id: "terminal", title: "Terminal", detail: "Shell running · pid \(p.processIdentifier)", state: .ok, action: ("Restart", { [weak self] in self?.term.terminate(); self?.term.launch(); self?.refreshChrome() })))
+            rows.append(ConnectionRow(id: "terminal", title: L("conn.terminal"), detail: L("conn.shell_running", ["pid": p.processIdentifier]), state: .ok, action: (L("conn.restart"), { [weak self] in self?.term.terminate(); self?.term.launch(); self?.refreshChrome() })))
         } else {
-            rows.append(ConnectionRow(id: "terminal", title: "Terminal", detail: term.shown ? "Stopped" : "Not started", state: .off, action: ("Start", { [weak self] in self?.term.launch(); self?.refreshChrome() })))
+            rows.append(ConnectionRow(id: "terminal", title: L("conn.terminal"), detail: term.shown ? L("conn.stopped_plain") : L("conn.not_started"), state: .off, action: (L("conn.start"), { [weak self] in self?.term.launch(); self?.refreshChrome() })))
         }
-        rows.append(ConnectionRow(id: "mcp", title: "MCP agents", detail: s.mcpAgents == 0 ? "No agent connected" : "\(s.mcpAgents) agent session\(s.mcpAgents == 1 ? "" : "s")",
+        rows.append(ConnectionRow(id: "mcp", title: L("conn.mcp"), detail: s.mcpAgents == 0 ? L("conn.mcp_none") : L("conn.mcp_n", ["n": s.mcpAgents]),
                                   state: s.mcpAgents == 0 ? .off : .ok,
-                                  action: ("Copy config", { [weak self] in
+                                  action: (L("conn.copy_config"), { [weak self] in
                                       guard let s = self else { return }
                                       NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.mcpConfigJSON(), forType: .string)
-                                      ToastCenter.show(ToastSpec(body: "MCP config copied", id: "conn")) })))
-        rows.append(ConnectionRow(id: "chat", title: "Chat", detail: "Not built yet", state: .unavailable, action: nil))
+                                      ToastCenter.show(ToastSpec(body: L("toast.mcp_copied"), id: "conn")) })))
+        rows.append(ConnectionRow(id: "chat", title: L("conn.chat"), detail: L("conn.chat_unbuilt"), state: .unavailable, action: nil))
         return rows
     }
     var connOKCount: Int { connectionRows().filter { $0.state == .ok }.count }
@@ -304,35 +304,35 @@ extension App {
         let c = statusBar.chips
         guard c.count == 6 else { return }
         let a = keepAwake
-        let awakeText = a.isOn ? (a.remaining ?? "On") : "Off"
+        let awakeText = a.isOn ? (a.remaining ?? L("awake.on")) : L("awake.off")
         c["keepAwake"]!.set(count: nil, text: awakeText,
-                            tip: a.isOn ? "Keep Mac awake: \(a.remaining.map { "\($0) left" } ?? "on"). Click to turn off. Right-click for 30 min / 1 h / 4 h." : "Keep Mac awake: off. Click to turn on. Right-click for 30 min / 1 h / 4 h.",
+                            tip: a.isOn ? L("tip.awake_on", ["left": a.remaining.map { L("awake.left", ["t": $0]) } ?? L("tip.awake_on_plain")]) : L("tip.awake_off"),
                             active: a.isOn, badge: false)
-        c["keepAwake"]!.icon.image = sym(a.isOn ? "cup.and.saucer.fill" : "cup.and.saucer", 12, .medium, desc: "Keep awake")
+        c["keepAwake"]!.icon.image = sym(a.isOn ? "cup.and.saucer.fill" : "cup.and.saucer", 12, .medium, desc: L("chip.keepAwake"))
         c["keepAwake"]!.dotColor = a.isOn ? Theme.ok : Theme.text3
 
         let known = updateInfos.filter { $0.available }.count
         let v = updateVersions
         c["updates"]!.set(count: known > 0 ? known : nil, text: nil,
-                          tip: "Bun \(v.bun) · Browser \(v.app). Click to check for updates.", active: updatesPop.open, badge: known > 0)
+                          tip: L("tip.updates", ["bun": v.bun, "app": v.app]), active: updatesPop.open, badge: known > 0)
 
-        c["resources"]!.set(count: nil, text: nil, tip: resSummary.map { "Resources: \($0) (as of the last open)" } ?? "Resources. Click to measure.", active: resourcesPop.open, badge: false)
+        c["resources"]!.set(count: nil, text: nil, tip: resSummary.map { L("tip.res_sum", ["sum": $0]) } ?? L("tip.res_idle"), active: resourcesPop.open, badge: false)
 
         let shell = term.proc?.isRunning == true
-        c["terminal"]!.set(count: shell ? 1 : nil, text: nil, tip: "Terminal (\u{2318}J). " + (shell ? "Shell running." : "Not started."), active: term.shown, badge: false)
+        c["terminal"]!.set(count: shell ? 1 : nil, text: nil, tip: L("tip.terminal", ["keys": "\u{2318}J", "state": shell ? L("st.shell_running") : L("st.not_started")]), active: term.shown, badge: false)
 
         let o = portsOurs.map { $0 } ?? (engine?.isRunning == true ? 1 : 0)
         c["ports"]!.set(count: o, text: nil,
-                        tip: "Ports: \(o) from this browser" + (portsOther.map { ", \($0) other local listeners" } ?? "") + ". Click to scan.", active: portsPop.open, badge: false)
+                        tip: L("tip.ports_chip", ["n": o, "other": portsOther.map { L("tip.ports_other", ["n": $0]) } ?? ""]), active: portsPop.open, badge: false)
 
         let ok = connOKCount
         let rows = connectionRows()
         let desc = rows.map { r -> String in
-            switch r.id { case "engine": return "engine " + (r.state == .ok ? "up" : r.state == .error ? "blocked" : "off")
-            case "terminal": return "terminal " + (r.state == .ok ? "up" : "off")
-            case "mcp": return "MCP \(connSnap.mcpAgents) agents"
-            default: return "chat not built" } }.joined(separator: ", ")
-        c["connections"]!.set(count: ok, text: nil, tip: "Connections: \(desc)", active: connectionsPop.open, badge: false)
+            switch r.id { case "engine": return L("conn.d_engine", ["state": r.state == .ok ? L("conn.up") : r.state == .error ? L("conn.blocked") : L("conn.off_short")])
+            case "terminal": return L("conn.d_terminal", ["state": r.state == .ok ? L("conn.up") : L("conn.off_short")])
+            case "mcp": return L("conn.d_mcp", ["n": connSnap.mcpAgents])
+            default: return L("conn.d_chat") } }.joined(separator: ", ")
+        c["connections"]!.set(count: ok, text: nil, tip: L("tip.conn", ["desc": desc]), active: connectionsPop.open, badge: false)
     }
     var statusChipList: [(String, StatusChip)] { ["keepAwake", "updates", "resources", "terminal", "ports", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
 
@@ -349,7 +349,7 @@ extension App {
     @objc func toggleUpdates() { if let c = statusBar.chips["updates"] { updatesPop.toggle(from: c) } }
     func keepAwakeMenu(from chip: StatusChip) {
         let m = NSMenu()
-        let off = m.addItem(withTitle: "Off", action: #selector(awakeOff), keyEquivalent: ""); off.target = self; off.state = keepAwake.isOn ? .off : .on
+        let off = m.addItem(withTitle: L("awake.off"), action: #selector(awakeOff), keyEquivalent: ""); off.target = self; off.state = keepAwake.isOn ? .off : .on
         for (i, s) in KeepAwake.Span.allCases.enumerated() {
             let it = m.addItem(withTitle: s.title, action: #selector(awakeSpan(_:)), keyEquivalent: ""); it.target = self; it.tag = i
         }

@@ -26,10 +26,10 @@ final class ChatPane: NSView, WKNavigationDelegate, WKUIDelegate {
         card.fill = .textBackgroundColor; card.stroke = .separatorColor; card.strokeWidth = 0.5; card.radius = 14; card.clips = true
         addSubview(card)
         let header = Surface(); header.fill = Theme.cardBGAlt
-        let title = label("Side chat", size: 12, weight: .semibold, color: Theme.text2)
-        let reload = HoverButton(symbol: "arrow.clockwise", label: "Reload chat", size: 11, box: 22)
-        let open = HoverButton(symbol: "arrow.up.right.square", label: "Open chat in a tab", size: 11, box: 22)
-        let close = HoverButton(symbol: "xmark", label: "Close side chat", size: 11, box: 22)
+        let title = label(L("pane.chat_title"), size: 12, weight: .semibold, color: Theme.text2); LocalizedTip.text(title, "pane.chat_title")
+        let reload = HoverButton(symbol: "arrow.clockwise", key: "tip.chat_reload", size: 11, box: 22)
+        let open = HoverButton(symbol: "arrow.up.right.square", key: "tip.chat_open", size: 11, box: 22)
+        let close = HoverButton(symbol: "xmark", key: "tip.chat_close", size: 11, box: 22)
         reload.onClick = { [weak self] in self?.web?.reload() }
         open.onClick = { [weak self] in
             guard let s = self, let a = s.app else { return }

@@ -36,17 +36,19 @@ final class ToolsPopover: NSPopover {
     private func rebuild() {
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         let a = app
-        row("globe", "Browser", "Focus the page", "\u{21E7}\u{2318}B") { a.focusBrowser() }
-        row("folder", "Files", "Show the data folder in Finder", "\u{21E7}\u{2318}F") { a.revealFiles() }
-        row("terminal", "Terminal", a.visibleTerminal ? "Shown" : "Hidden", "\u{2318}J") { a.toggleTerminal() }
-        row("bubble.left.and.magnifyingglass", "Side chat", a.visibleChat ? "Shown" : "Hidden", "\u{2318};") { a.toggleChat() }
-        row("square.stack.3d.up", "Background tasks", "Speed stats and benchmark", "\u{2318}Y") { a.showStats() }
-        row("iphone.and.ipad", "Device preview", a.tab.device.on ? "On: \(a.tab.device.preset?.name ?? "")" : "Resize like a phone or tablet", "\u{2325}\u{2318}M") { a.toggleDevice() }
+        row("globe", L("tools.browser"), L("tools.browser_sub"), "\u{21E7}\u{2318}B") { a.focusBrowser() }
+        row("folder", L("tools.files"), L("tools.files_sub"), "\u{21E7}\u{2318}F") { a.revealFiles() }
+        row("terminal", L("tools.terminal"), a.visibleTerminal ? L("tools.shown") : L("tools.hidden"), "\u{2318}J") { a.toggleTerminal() }
+        row("bubble.left.and.magnifyingglass", L("tools.chat"), a.visibleChat ? L("tools.shown") : L("tools.hidden"), "\u{2318};") { a.toggleChat() }
+        row("square.stack.3d.up", L("tools.tasks"), L("tools.tasks_sub"), "\u{2318}Y") { a.showStats() }
+        row("iphone.and.ipad", L("tools.device"), a.tab.device.on ? L("tools.device_on", ["name": a.tab.device.preset?.display ?? ""]) : L("tools.device_off"), "\u{2325}\u{2318}M") { a.toggleDevice() }
         let simOK = Simulator.webURL(for: a.tabURL(a.tab)) != nil
-        row("iphone.gen3", "iOS Simulator", simOK ? "Open this page in Mobile Safari" : "Only web pages (http/https)", "\u{21E7}\u{2318}I", enabled: simOK) { a.openInSimulator() }
+        row("iphone.gen3", L("tools.sim"), simOK ? L("tools.sim_ok") : L("tools.sim_no"), "\u{21E7}\u{2318}I", enabled: simOK) { a.openInSimulator() }
         let line = Surface(); line.fill = Theme.hairline
         stack.addArrangedSubview(line)
         NSLayoutConstraint.activate([line.heightAnchor.constraint(equalToConstant: 1), line.widthAnchor.constraint(equalTo: stack.widthAnchor)])
-        row("rectangle.split.3x1", "Choose layout...", "Layout \(a.curLayout.rawValue): \(a.curLayout.spec.title)", "\u{21E7}\u{2318}L") { a.showChooser() }
+        row("rectangle.split.3x1", L("tools.layout"), L("tools.layout_sub", ["id": a.curLayout.rawValue, "title": a.curLayout.spec.title]), "\u{21E7}\u{2318}L") { a.showChooser() }
+        let li = Localizer.shared.info
+        row("globe", L("tools.language"), li.map { L("tools.language_sub", ["native": $0.native, "name": $0.name]) } ?? "English", "") { a.showLanguage() }
     }
 }
