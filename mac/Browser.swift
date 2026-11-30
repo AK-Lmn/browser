@@ -1,7 +1,8 @@
 import Cocoa
 import WebKit
 
-// Minimal native shell: system WKWebView + one command bar. Default search: search.flisk.si
+// Arc-style shell: vertical sidebar tabs, command bar, system WebKit or the Bun reader engine.
+// Default search: search.flisk.si. Local-only stats.
 let searchTemplate = "https://search.flisk.si/?q="
 let home = URL(string: "https://search.flisk.si/")!
 
@@ -14,15 +15,158 @@ func resolve(_ raw: String) -> URL {
     return URL(string: searchTemplate + q)!
 }
 
-final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigationDelegate {
-    var window: NSWindow!
+final class Tab {
     let web = WKWebView()
+    var title = "New tab"
+    var shown = ""
+    var t0 = Date()
+    var status = 200
+}
+
+final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigationDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    var window: NSWindow!
     let bar = NSTextField()
+    let table = NSTableView()
+    let container = NSView()
+    var tabs: [Tab] = []
+    var cur = 0
     var bunMode = false
     var engine: Process?
-    var t0 = Date()
-    var shown = ""   // the real URL when in bun mode
+    var tab: Tab { tabs[cur] }
 
+    // MARK: launch / UI
+    func applicationDidFinishLaunching(_ n: Notification) {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+
+        let side = NSVisualEffectView()
+        side.material = .sidebar; side.blendingMode = .behindWindow; side.state = .active
+        side.translatesAutoresizingMaskIntoConstraints = false
+
+        bar.placeholderString = "Search or enter URL"
+        bar.bezelStyle = .roundedBezel
+        bar.delegate = self; bar.target = self; bar.action = #selector(go)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+
+        let newBtn = NSButton(title: "+ New Tab", target: self, action: #selector(newTab))
+        newBtn.bezelStyle = .inline; newBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        let col = NSTableColumn(identifier: .init("t")); col.resizingMask = .autoresizingMask
+        table.addTableColumn(col); table.headerView = nil
+        table.dataSource = self; table.delegate = self
+        table.style = .sourceList; table.rowHeight = 30
+        let scroll = NSScrollView(); scroll.documentView = table
+        scroll.drawsBackground = false; table.backgroundColor = .clear
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+
+        side.addSubview(bar); side.addSubview(newBtn); side.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: side.topAnchor, constant: 44),
+            bar.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 10),
+            bar.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -10),
+            newBtn.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+            newBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 10),
+            scroll.topAnchor.constraint(equalTo: newBtn.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: side.bottomAnchor),
+            side.widthAnchor.constraint(equalToConstant: 250),
+        ])
+
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let root = NSView()
+        root.addSubview(side); root.addSubview(container)
+        NSLayoutConstraint.activate([
+            side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            side.topAnchor.constraint(equalTo: root.topAnchor),
+            side.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: side.trailingAnchor),
+            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            container.topAnchor.constraint(equalTo: root.topAnchor),
+            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        window.contentView = root
+        buildMenu()
+        window.center(); window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        addTab(url: home)
+    }
+
+    func buildMenu() {
+        func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = (k.isEmpty || a == #selector(NSApplication.terminate(_:)) || ["cut:", "copy:", "paste:", "selectAll:"].contains(NSStringFromSelector(a))) ? nil : self }
+        let main = NSMenu()
+        let appItem = NSMenuItem(); main.addItem(appItem); let app = NSMenu(); appItem.submenu = app
+        item(app, "Quit", #selector(NSApplication.terminate(_:)), "q")
+        let tabItem = NSMenuItem(title: "Tab", action: nil, keyEquivalent: ""); main.addItem(tabItem); let tm = NSMenu(title: "Tab"); tabItem.submenu = tm
+        item(tm, "New Tab", #selector(newTab), "t")
+        item(tm, "Close Tab", #selector(closeTab), "w")
+        item(tm, "Focus Command Bar", #selector(focusBar), "l")
+        item(tm, "Back", #selector(goBack), "[")
+        item(tm, "Forward", #selector(goForward), "]")
+        item(tm, "Reload", #selector(reloadPage), "r")
+        item(tm, "Toggle Bun Engine / WebKit", #selector(toggleEngine), "e")
+        item(tm, "Show Stats", #selector(showStats), "y")
+        item(tm, "Next Tab", #selector(nextTab), "}")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: "Edit"); editItem.submenu = em
+        item(em, "Cut", Selector(("cut:")), "x"); item(em, "Copy", Selector(("copy:")), "c")
+        item(em, "Paste", Selector(("paste:")), "v"); item(em, "Select All", Selector(("selectAll:")), "a")
+        NSApp.mainMenu = main
+    }
+
+    // MARK: tabs
+    func addTab(url: URL?) {
+        let t = Tab()
+        t.web.navigationDelegate = self
+        t.web.autoresizingMask = [.width, .height]
+        tabs.append(t); cur = tabs.count - 1
+        table.reloadData(); show(cur)
+        if let u = url { load(u) } else { focusBar() }
+    }
+    func show(_ i: Int) {
+        container.subviews.forEach { $0.removeFromSuperview() }
+        cur = i
+        tab.web.frame = container.bounds
+        container.addSubview(tab.web)
+        bar.stringValue = tab.shown
+        table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+        window.title = tab.title
+    }
+    @objc func newTab() { addTab(url: nil); bar.stringValue = "" }
+    @objc func closeTab() {
+        if tabs.count == 1 { tabs[0].web.load(URLRequest(url: home)); return }
+        tabs.remove(at: cur); cur = min(cur, tabs.count - 1)
+        table.reloadData(); show(cur)
+    }
+    @objc func nextTab() { show((cur + 1) % tabs.count) }
+    func numberOfRows(in t: NSTableView) -> Int { tabs.count }
+    func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
+        let l = NSTextField(labelWithString: tabs[row].title)
+        l.lineBreakMode = .byTruncatingTail
+        return l
+    }
+    func tableViewSelectionDidChange(_ n: Notification) {
+        let r = table.selectedRow
+        if r >= 0 && r != cur && r < tabs.count { show(r) }
+    }
+
+    // MARK: navigation
+    @objc func focusBar() { window.makeFirstResponder(bar) }
+    @objc func goBack() { tab.web.goBack() }
+    @objc func goForward() { tab.web.goForward() }
+    @objc func reloadPage() { tab.web.reload() }
+    @objc func go() { load(resolve(bar.stringValue)); window.makeFirstResponder(tab.web) }
+
+    func load(_ u: URL) {
+        tab.t0 = Date()
+        if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
+            var c = URLComponents(string: "http://127.0.0.1:7777/")!
+            c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
+            tab.web.load(URLRequest(url: c.url!))
+        } else { tab.web.load(URLRequest(url: u)) }
+    }
     func startEngine() {
         let bun = NSHomeDirectory() + "/.bun/bin/bun"
         let script = (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/engine.ts"
@@ -31,29 +175,52 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         p.arguments = [URL(fileURLWithPath: script).standardized.path]
         try? p.run(); engine = p
     }
-    func load(_ u: URL) {
-        t0 = Date()
-        if bunMode, u.scheme?.hasPrefix("http") == true, u.host != "127.0.0.1" {
-            var c = URLComponents(string: "http://127.0.0.1:7777/")!
-            c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
-            web.load(URLRequest(url: c.url!))
-        } else { web.load(URLRequest(url: u)) }
-    }
     @objc func toggleEngine() {
         bunMode.toggle()
         if bunMode && engine == nil { startEngine() }
-        load(URL(string: shown.isEmpty ? home.absoluteString : shown)!)
+        load(URL(string: tab.shown.isEmpty || tab.shown == "about:blank" ? home.absoluteString : tab.shown)!)
     }
-    // Local-only stats: one JSON line per load in ~/Library/Application Support/browser/stats.jsonl
-    var lastStatus = 200
+
+    // MARK: WKNavigationDelegate
+    func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.web === w } }
+    func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if let h = r.response as? HTTPURLResponse { owner(w)?.status = h.statusCode }
+        decisionHandler(.allow)
+    }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        guard let t = owner(w) else { return }
+        var u = w.url?.absoluteString ?? ""
+        if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
+        t.shown = u
+        if t === tab { bar.stringValue = u }
+    }
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        guard let t = owner(w) else { return }
+        let ms = Int(Date().timeIntervalSince(t.t0) * 1000)
+        t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
+        table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
+        if t === tab { window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(t.title)" }
+        if !t.shown.isEmpty && t.shown != "about:blank" { record(t, ms: ms, error: nil) }
+    }
+    func fail(_ w: WKWebView, _ e: Error) {
+        guard let t = owner(w) else { return }
+        record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
+        if t === tab { window.title = "error: \(e.localizedDescription)" }
+    }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        fail(w, e)
+        if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { w.reload() } }
+    }
+
+    // MARK: local-only stats (~/Library/Application Support/browser/stats.jsonl)
     var statsURL: URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d.appendingPathComponent("stats.jsonl")
     }
-    func record(ms: Int, error: String?) {
-        var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": bunMode ? "bun" : "webkit",
-                                  "url": shown, "ms": ms, "status": lastStatus]
+    func record(_ t: Tab, ms: Int, error: String?) {
+        var row: [String: Any] = ["ts": Int(Date().timeIntervalSince1970), "engine": bunMode ? "bun" : "webkit", "url": t.shown, "ms": ms, "status": t.status]
         if let e = error { row["error"] = e }
         guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
         line += "\n"
@@ -61,6 +228,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
     }
     @objc func showStats() {
+        addTab(url: nil)
         let text = (try? String(contentsOf: statsURL, encoding: .utf8)) ?? ""
         var g: [String: (n: Int, ms: Int, err: Int)] = [:]
         var recent: [String] = []
@@ -71,73 +239,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             var v = g[e] ?? (0, 0, 0); v.n += 1; v.ms += ms; if bad { v.err += 1 }; g[e] = v
             recent.append("\(e) \(ms) ms \(bad ? "ERROR " : "")\(o["url"] as? String ?? "")")
         }
-        var h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>Browser stats (local only)</h2><table cellpadding=6><tr><th>engine<th>loads<th>avg ms<th>errors>"
+        var h = "<meta charset=utf-8><body style='font:15px system-ui;margin:2rem'><h2>Browser stats (local only)</h2><table cellpadding=6><tr><th>engine<th>loads<th>avg ms<th>errors"
         for (e, v) in g.sorted(by: { $0.key < $1.key }) { h += "<tr><td>\(e)<td>\(v.n)<td>\(v.ms / max(v.n, 1))<td>\(v.err)" }
         h += "</table><h3>Last 30</h3><pre>" + recent.suffix(30).reversed().joined(separator: "\n").replacingOccurrences(of: "<", with: "&lt;") + "</pre><p>File: \(statsURL.path)</p>"
-        web.loadHTMLString(h, baseURL: nil)
+        tab.title = "Stats"; table.reloadData()
+        tab.web.loadHTMLString(h, baseURL: nil)
     }
-    func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if let h = r.response as? HTTPURLResponse { lastStatus = h.statusCode }
-        decisionHandler(.allow)
-    }
+
     func applicationWillTerminate(_ n: Notification) { engine?.terminate() }
-
-    func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                          backing: .buffered, defer: false)
-        window.title = "browser"
-        let back = NSButton(title: "‹", target: self, action: #selector(goBack))
-        let fwd = NSButton(title: "›", target: self, action: #selector(goForward))
-        let rel = NSButton(title: "⟳", target: self, action: #selector(reloadPage))
-        [back, fwd, rel].forEach { $0.bezelStyle = .texturedRounded }
-        bar.placeholderString = "Search with search.flisk.si or enter a URL"
-        bar.delegate = self
-        bar.target = self; bar.action = #selector(go)
-        let top = NSStackView(views: [back, fwd, rel, bar])
-        top.spacing = 8; top.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-        bar.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let col = NSStackView(views: [top, web])
-        col.orientation = NSUserInterfaceLayoutOrientation.vertical; col.spacing = 0
-        web.navigationDelegate = self
-        web.setContentHuggingPriority(.defaultLow, for: .vertical)
-        top.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
-        window.contentView = col
-        window.center(); window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        load(home)
-
-        let menu = NSMenu(); let item = NSMenuItem(); menu.addItem(item)
-        let sub = NSMenu(); item.submenu = sub
-        sub.addItem(withTitle: "Focus Address Bar", action: #selector(focusBar), keyEquivalent: "l").target = self
-        sub.addItem(withTitle: "Toggle Bun Engine / WebKit", action: #selector(toggleEngine), keyEquivalent: "e").target = self
-        sub.addItem(withTitle: "Show Stats", action: #selector(showStats), keyEquivalent: "y").target = self
-        sub.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        NSApp.mainMenu = menu
-    }
-    @objc func goBack() { web.goBack() }
-    @objc func goForward() { web.goForward() }
-    @objc func reloadPage() { web.reload() }
-    @objc func focusBar() { window.makeFirstResponder(bar) }
-    @objc func go() { load(resolve(bar.stringValue)) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
-        var u = w.url?.absoluteString ?? ""
-        if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
-        shown = u; bar.stringValue = u
-    }
-    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
-        let ms = Int(Date().timeIntervalSince(t0) * 1000)
-        window.title = "[\(bunMode ? "bun" : "webkit")] \(ms) ms · \(w.title ?? "")"
-        if w.url?.scheme != "about" && !shown.isEmpty && shown != "about:blank" { record(ms: ms, error: nil) }
-    }
-    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) {
-        window.title = "error: \(e.localizedDescription)"; record(ms: Int(Date().timeIntervalSince(t0) * 1000), error: e.localizedDescription)
-    }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
-        window.title = "error: \(e.localizedDescription)"
-        record(ms: Int(Date().timeIntervalSince(t0) * 1000), error: e.localizedDescription)
-        if bunMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.web.reload() } }
-    }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
