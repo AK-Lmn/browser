@@ -41,7 +41,9 @@ final class ToolsPopover: NSPopover {
         row("terminal", "Terminal", a.visibleTerminal ? "Shown" : "Hidden", "\u{2318}J") { a.toggleTerminal() }
         row("bubble.left.and.magnifyingglass", "Side chat", a.visibleChat ? "Shown" : "Hidden", "\u{2318};") { a.toggleChat() }
         row("square.stack.3d.up", "Background tasks", "Speed stats and benchmark", "\u{2318}Y") { a.showStats() }
-        row("apple.logo", "iOS Simulator", "Not available", "", enabled: false) {}
+        row("iphone.and.ipad", "Device preview", a.tab.device.on ? "On: \(a.tab.device.preset?.name ?? "")" : "Resize like a phone or tablet", "\u{2325}\u{2318}M") { a.toggleDevice() }
+        let simOK = Simulator.webURL(for: a.tabURL(a.tab)) != nil
+        row("iphone.gen3", "iOS Simulator", simOK ? "Open this page in Mobile Safari" : "Only web pages (http/https)", "\u{21E7}\u{2318}I", enabled: simOK) { a.openInSimulator() }
         let line = Surface(); line.fill = Theme.hairline
         stack.addArrangedSubview(line)
         NSLayoutConstraint.activate([line.heightAnchor.constraint(equalToConstant: 1), line.widthAnchor.constraint(equalTo: stack.widthAnchor)])

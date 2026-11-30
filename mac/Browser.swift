@@ -66,6 +66,7 @@ final class Tab {
     var pinnedURL: URL?   // set when pinned; Cmd+W resets to it
     var favicon: NSImage?
     var faviconHost = ""
+    let device = DeviceState()   // device preview, session only
     var pending: URL?   // restored tab: load only when first shown (keeps startup light)
 }
 
@@ -97,6 +98,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var rows: [Row] = []
     var saveWork: DispatchWorkItem?
     let container = Surface()
+    var deviceStage: DeviceStage?
     var tabs: [Tab] = []
     var cur = 0
     var bunMode = false
@@ -270,6 +272,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
         toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
         toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
+        toolbar.device.toolTip = "Device preview (\u{2325}\u{2318}M)"; toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
         statusBar.trackers.onClick = { [weak self] in self?.toggleBlocking() }
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
@@ -334,6 +337,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "layouts": self.showChooser()
                         case "sidechat": self.applyLayout(.C)
                         case "tools": self.toggleTools()
+                        case "device": self.setDevice("iphone15")
+                        case "simulator": self.setDevice("iphone15"); self.openInSimulator()
                         case "ports": self.togglePorts()
                         case "connections": self.toggleConnections()
                         case "resources": self.toggleResources()
@@ -537,6 +542,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("sidebar", "Toggle Sidebar", "sidebar.left", "⌘S") { [weak self] in self?.toggleSidebar() }
         cmd("terminal", "Terminal", "terminal", "⌘J", "Shell pane", ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
         cmd("chat", "Side Chat", "bubble.left.and.magnifyingglass", "⌘;", "Chat pane next to the page", ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
+        let dOn = cur?.device.on == true
+        cmd("device", dOn ? "Exit Device Preview" : "Device Preview", "iphone.and.ipad", "\u{2325}\u{2318}M", "Resize this tab like a phone or tablet", ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
+        if dOn { cmd("rotate", "Rotate Device", "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
+        if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, "Preview as \(p.name)", p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
+        if dOn { for (n, v) in UAs.options { cmd("ua." + n, "User Agent: \(n)", "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
+        if let c = cur, let u = Simulator.webURL(for: tabURL(c)) { cmd("sim", "Open in iOS Simulator", "iphone.gen3", "\u{21E7}\u{2318}I", u.host, ["simulator", "xcode", "ios", "simctl", "iphone"]) { [weak self] in self?.openInSimulator() } }
         cmd("layout", "Choose Layout", "rectangle.split.3x1", "⇧⌘L", "Layouts A to G", ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }
         cmd("tools", "Tools", "square.grid.2x2", nil) { [weak self] in self?.toggleTools() }
         cmd("ports", "Ports", "powerplug", "⇧⌘P", "Listening ports on this Mac", ["ports", "listen", "localhost", "lsof"]) { [weak self] in self?.togglePorts() }
@@ -587,6 +598,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, "Files", #selector(revealFiles), "f", [.command, .shift])
         item(tlm, "Terminal", #selector(toggleTerminal), "j")
         item(tlm, "Side Chat", #selector(toggleChat), ";")
+        item(tlm, "Device Preview", #selector(toggleDevice), "m", [.command, .option])
+        item(tlm, "Rotate Device", #selector(rotateDevice), "r", [.command, .option])
+        item(tlm, "Previous Device", #selector(prevPreset), "[", [.command, .option])
+        item(tlm, "Next Device", #selector(nextPreset), "]", [.command, .option])
+        item(tlm, "Open in iOS Simulator", #selector(openInSimulator), "i", [.command, .shift])
         item(tlm, "Background Tasks (Stats)", #selector(showStats), "")
         item(tlm, "Choose Layout...", #selector(showChooser), "l", [.command, .shift])
         item(tlm, "Ports", #selector(togglePorts), "p", [.command, .shift])
@@ -628,8 +644,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         curSpace.selected = tab.id
         tab.lastUsed = Date()
         toolbar.bind(to: tab.web)
+        deviceStage = nil
         tab.web.frame = container.bounds
         container.addSubview(tab.web)
+        if tab.device.on { applyDevice() } else { tab.web.customUserAgent = nil }
         bar.stringValue = tab.shown
         reloadSidebar()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
@@ -735,6 +753,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             add("New Folder with Tab", #selector(menuNewFolder(_:)))
         }
         m.addItem(.separator())
+        if Simulator.webURL(for: tabURL(t)) != nil { add("Open in iOS Simulator", #selector(menuSimulator(_:))) }
         add("Copy URL", #selector(menuCopy(_:)))
         add("Duplicate", #selector(menuDup(_:)))
         add(t.pinned ? "Reset Pin" : "Close", #selector(menuClose(_:)))
@@ -885,7 +904,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let t = tab
         t.t0 = Date(); t.fellBack = false; t.loadID += 1; t.bunMs = nil; t.webkitMs = nil; t.shownLeg = "webkit"
         dropPreview()
-        if bunMode, !benchActive, readerEligible(u) {
+        if bunMode, !benchActive, !t.device.on, readerEligible(u) {
             startPreview(for: u, tab: t)
             t.web.load(URLRequest(url: u))
             return

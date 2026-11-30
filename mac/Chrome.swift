@@ -15,6 +15,7 @@ final class PageToolbar: NSView {
     let forward = HoverButton(symbol: "chevron.right", label: "Forward", weight: .semibold)
     let reload = HoverButton(symbol: "arrow.clockwise", label: "Reload")
     let chat = HoverButton(frame: .zero)
+    let device = HoverButton(symbol: "iphone.and.ipad", label: "Device preview", size: 14)
     let tools = HoverButton(symbol: "square.grid.2x2", label: "Tools", size: 14)
     let box = Surface()
     let url: URLField
@@ -44,7 +45,7 @@ final class PageToolbar: NSView {
         chat.widthAnchor.constraint(equalToConstant: 72).isActive = true
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
-        for v in [toggle, back, forward, reload, box, tools, chat, line] as [NSView] { addSubview(v) }
+        for v in [toggle, back, forward, reload, box, device, tools, chat, line] as [NSView] { addSubview(v) }
         lead = toggle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
         NSLayoutConstraint.activate([
             lead, toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -53,7 +54,8 @@ final class PageToolbar: NSView {
             reload.leadingAnchor.constraint(equalTo: forward.trailingAnchor, constant: 2), reload.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.leadingAnchor.constraint(equalTo: reload.trailingAnchor, constant: 10), box.centerYAnchor.constraint(equalTo: centerYAnchor),
             box.heightAnchor.constraint(equalToConstant: 28),
-            tools.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), tools.centerYAnchor.constraint(equalTo: centerYAnchor),
+            device.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), device.centerYAnchor.constraint(equalTo: centerYAnchor),
+            tools.leadingAnchor.constraint(equalTo: device.trailingAnchor, constant: 4), tools.centerYAnchor.constraint(equalTo: centerYAnchor),
             chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8),
             chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),
             url.leadingAnchor.constraint(equalTo: box.leadingAnchor), url.trailingAnchor.constraint(equalTo: box.trailingAnchor),
