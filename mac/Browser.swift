@@ -124,7 +124,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.activate(ignoringOtherApps: true)
         prewarm("search.flisk.si")
         compileRules {
-            if ProcessInfo.processInfo.environment["BENCH"] != nil { self.startBench() } else { self.addTab(url: home) }
+            if ProcessInfo.processInfo.environment["BENCH"] != nil { self.startBench() }
+            else {
+                // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
+                self.bunMode = true; self.startEngine()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.addTab(url: home) }
+            }
         }
     }
 
@@ -140,7 +145,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, "Back", #selector(goBack), "[")
         item(tm, "Forward", #selector(goForward), "]")
         item(tm, "Reload", #selector(reloadPage), "r")
-        item(tm, "Toggle Bun Engine / WebKit", #selector(toggleEngine), "e")
+        item(tm, "Toggle Auto (Bun reader) / WebKit only", #selector(toggleEngine), "e")
         item(tm, "Show Stats", #selector(showStats), "y")
         item(tm, "Toggle Tracker Blocking", #selector(toggleBlocking), "b")
         item(tm, "Next Tab", #selector(nextTab), "}")
