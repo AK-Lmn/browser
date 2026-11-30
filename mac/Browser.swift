@@ -15,6 +15,19 @@ func resolve(_ raw: String) -> URL {
     return URL(string: searchTemplate + q)!
 }
 
+final class PillRow: NSTableRowView {
+    override func drawSelection(in r: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.10).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 2), xRadius: 10, yRadius: 10).fill()
+    }
+}
+final class PaddedCell: NSTextFieldCell {
+    func pad(_ r: NSRect) -> NSRect { r.insetBy(dx: 12, dy: 0) }
+    override func drawingRect(forBounds r: NSRect) -> NSRect { super.drawingRect(forBounds: pad(r)) }
+    override func edit(withFrame r: NSRect, in v: NSView, editor t: NSText, delegate d: Any?, event e: NSEvent?) { super.edit(withFrame: pad(r), in: v, editor: t, delegate: d, event: e) }
+    override func select(withFrame r: NSRect, in v: NSView, editor t: NSText, delegate d: Any?, start: Int, length: Int) { super.select(withFrame: pad(r), in: v, editor: t, delegate: d, start: start, length: length) }
+}
+
 final class Tab {
     let web: WKWebView
     init(config: WKWebViewConfiguration) { web = WKWebView(frame: .zero, configuration: config) }
@@ -57,7 +70,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let ucs = [config.userContentController] + tabs.map { $0.web.configuration.userContentController }
         for u in ucs { u.remove(l); if blocking { u.add(l) } }
     }
-    @objc func toggleBlocking() { blocking.toggle(); applyBlocking(); tab.web.reload(); window.title = "tracker blocking: \(blocking ? "ON" : "OFF")" }
+    @objc func toggleBlocking() { blocking.toggle(); applyBlocking(); tab.web.reload(); setStatus("tracker blocking: \(blocking ? "ON" : "OFF")") }
     func prewarm(_ host: String) { DispatchQueue.global(qos: .utility).async { var r: UnsafeMutablePointer<addrinfo>?; getaddrinfo(host, "443", nil, &r); if r != nil { freeaddrinfo(r) } } }
     func controlTextDidChange(_ n: Notification) {
         let u = resolve(bar.stringValue)
@@ -65,60 +78,83 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: launch / UI
+    let status = NSTextField(labelWithString: "")
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
 
-        let side = NSVisualEffectView()
-        side.material = .sidebar; side.blendingMode = .behindWindow; side.state = .active
-        side.translatesAutoresizingMaskIntoConstraints = false
+        // Whole window is frosted glass (Dia/Arc look); the page floats on top as a rounded card.
+        let root = NSVisualEffectView()
+        root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
+        window.contentView = root
 
-        bar.placeholderString = "Search or enter URL"
-        bar.bezelStyle = .roundedBezel
+        let side = NSView(); side.translatesAutoresizingMaskIntoConstraints = false
+
+        let c = PaddedCell(textCell: ""); c.isEditable = true; c.isScrollable = true; c.usesSingleLineMode = true
+        c.font = .systemFont(ofSize: 13); c.placeholderString = "Search or enter URL"
+        bar.cell = c
+        bar.isBordered = false; bar.drawsBackground = false; bar.focusRingType = .none
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = 12
+        bar.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
         bar.delegate = self; bar.target = self; bar.action = #selector(go)
         bar.translatesAutoresizingMaskIntoConstraints = false
 
-        let newBtn = NSButton(title: "+ New Tab", target: self, action: #selector(newTab))
-        newBtn.bezelStyle = .inline; newBtn.translatesAutoresizingMaskIntoConstraints = false
+        let newBtn = NSButton(title: "＋  New Tab", target: self, action: #selector(newTab))
+        newBtn.isBordered = false; newBtn.contentTintColor = .secondaryLabelColor
+        newBtn.font = .systemFont(ofSize: 13, weight: .medium); newBtn.alignment = .left
+        newBtn.translatesAutoresizingMaskIntoConstraints = false
 
         let col = NSTableColumn(identifier: .init("t")); col.resizingMask = .autoresizingMask
         table.addTableColumn(col); table.headerView = nil
         table.dataSource = self; table.delegate = self
-        table.style = .sourceList; table.rowHeight = 30
+        table.style = .plain; table.rowHeight = 38; table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.backgroundColor = .clear; table.selectionHighlightStyle = .regular
         let scroll = NSScrollView(); scroll.documentView = table
-        scroll.drawsBackground = false; table.backgroundColor = .clear
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
 
-        side.addSubview(bar); side.addSubview(newBtn); side.addSubview(scroll)
+        status.font = .monospacedSystemFont(ofSize: 11, weight: .regular); status.textColor = .tertiaryLabelColor
+        status.lineBreakMode = .byTruncatingTail; status.translatesAutoresizingMaskIntoConstraints = false
+
+        side.addSubview(bar); side.addSubview(newBtn); side.addSubview(scroll); side.addSubview(status)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: side.topAnchor, constant: 44),
-            bar.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 10),
-            bar.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -10),
-            newBtn.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
-            newBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 10),
-            scroll.topAnchor.constraint(equalTo: newBtn.bottomAnchor, constant: 8),
+            bar.topAnchor.constraint(equalTo: side.topAnchor, constant: 46),
+            bar.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -8),
+            bar.heightAnchor.constraint(equalToConstant: 34),
+            newBtn.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 10),
+            newBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16),
+            scroll.topAnchor.constraint(equalTo: newBtn.bottomAnchor, constant: 6),
             scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: side.bottomAnchor),
-            side.widthAnchor.constraint(equalToConstant: 250),
+            scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -4),
+            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -6),
+            status.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16),
+            status.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -8),
+            status.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -12),
+            side.widthAnchor.constraint(equalToConstant: 256),
         ])
 
+        container.wantsLayer = true
+        container.layer?.cornerRadius = 14; container.layer?.masksToBounds = true
+        container.layer?.borderWidth = 0.5; container.layer?.borderColor = NSColor.separatorColor.cgColor
+        container.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
         container.translatesAutoresizingMaskIntoConstraints = false
-        let root = NSView()
+
         root.addSubview(side); root.addSubview(container)
         NSLayoutConstraint.activate([
             side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             side.topAnchor.constraint(equalTo: root.topAnchor),
             side.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             container.leadingAnchor.constraint(equalTo: side.trailingAnchor),
-            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            container.topAnchor.constraint(equalTo: root.topAnchor),
-            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            container.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            container.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
+            container.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
         ])
-        window.contentView = root
         buildMenu()
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -128,10 +164,23 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             else {
                 // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
                 self.bunMode = true; self.startEngine()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.addTab(url: home) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    if self.tabs.isEmpty { self.addTab(url: home) }
+                    for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
+                }
             }
         }
     }
+    var pendingURLs: [URL] = []
+    // URL scheme flisk-browser://open?url=...  (used by the MCP server's open_in_browser)
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for u in urls {
+            guard let c = URLComponents(url: u, resolvingAgainstBaseURL: false), c.host == "open",
+                  let raw = c.queryItems?.first(where: { $0.name == "url" })?.value, let target = URL(string: raw) else { continue }
+            if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
+        }
+    }
+    func setStatus(_ t: String) { status.stringValue = t; window.title = t }
 
     func buildMenu() {
         func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = (k.isEmpty || a == #selector(NSApplication.terminate(_:)) || ["cut:", "copy:", "paste:", "selectAll:"].contains(NSStringFromSelector(a))) ? nil : self }
@@ -174,19 +223,39 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         window.title = tab.title
     }
     @objc func newTab() { addTab(url: nil); bar.stringValue = "" }
-    @objc func closeTab() {
+    @objc func closeTab() { close(at: cur) }
+    func close(at i: Int) {
+        guard i >= 0 && i < tabs.count else { return }
         if tabs.count == 1 { tabs[0].web.load(URLRequest(url: home)); return }
-        tabs.remove(at: cur); cur = min(cur, tabs.count - 1)
+        tabs.remove(at: i)
+        if i < cur { cur -= 1 }
+        cur = min(cur, tabs.count - 1)
         table.reloadData(); show(cur)
     }
     @objc func nextTab() { show((cur + 1) % tabs.count) }
     func numberOfRows(in t: NSTableView) -> Int { tabs.count }
+    func tableView(_ t: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PillRow() }
     func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
         guard row >= 0 && row < tabs.count else { return nil }
+        let cell = NSView()
         let l = NSTextField(labelWithString: tabs[row].title)
-        l.lineBreakMode = .byTruncatingTail
-        return l
+        l.font = .systemFont(ofSize: 13, weight: .medium); l.lineBreakMode = .byTruncatingTail
+        l.translatesAutoresizingMaskIntoConstraints = false
+        let x = NSButton(title: "×", target: self, action: #selector(closeRow(_:)))
+        x.isBordered = false; x.tag = row; x.contentTintColor = .tertiaryLabelColor; x.font = .systemFont(ofSize: 15)
+        x.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(l); cell.addSubview(x)
+        NSLayoutConstraint.activate([
+            l.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 16),
+            l.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            l.trailingAnchor.constraint(equalTo: x.leadingAnchor, constant: -4),
+            x.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+            x.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            x.widthAnchor.constraint(equalToConstant: 20),
+        ])
+        return cell
     }
+    @objc func closeRow(_ b: NSButton) { close(at: b.tag) }
     func tableViewSelectionDidChange(_ n: Notification) {
         let r = table.selectedRow
         if r >= 0 && r != cur && r < tabs.count { show(r) }
@@ -251,7 +320,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         table.reloadData(); table.selectRowIndexes(IndexSet(integer: cur), byExtendingSelection: false)
-        if t === tab { window.title = "[\(bunMode ? (t.fellBack ? "bun→webkit" : "bun") : "webkit")] \(ms) ms · \(t.title)" }
+        if t === tab { setStatus("[\(bunMode ? (t.fellBack ? "bun→webkit" : "bun") : "webkit")] \(ms) ms · \(t.title)") }
         if !t.shown.isEmpty && t.shown != "about:blank" { record(t, ms: ms, error: nil) }
     }
     func fail(_ w: WKWebView, _ e: Error) {
@@ -259,7 +328,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         guard let t = owner(w) else { return }
         if benchActive { benchDone(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), err: e.localizedDescription); return }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
-        if t === tab { window.title = "error: \(e.localizedDescription)" }
+        if t === tab { setStatus("error: \(e.localizedDescription)") }
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {

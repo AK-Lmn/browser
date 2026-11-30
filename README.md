@@ -32,3 +32,7 @@ One small static binary that can fetch a page, run its JavaScript, and dump it a
 ## Dev
 
     bun test
+
+## MCP server
+
+`engine/mcp.ts` is a zero-dependency MCP server (stdio). Tools: `fetch_page`, `search` (search.flisk.si), `open_in_browser` (opens a tab in the Mac app via the `flisk-browser://` URL scheme), `browser_stats`. Smoke test: `./mcp-test.sh`. Add to Claude Code: `claude mcp add browser -- bun /path/to/browser/engine/mcp.ts` (or run `claude` in this repo; `.mcp.json` is included).
