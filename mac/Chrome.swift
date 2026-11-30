@@ -142,6 +142,17 @@ final class StatusBar: Surface {
     let engine = StatPill("", showDot: true), last = StatPill("last"), trackers = StatPill("trackers"), avg = StatPill("avg")
     let message = label("", size: 11, color: Theme.text3)
     let refresh = HoverButton(symbol: "arrow.clockwise", label: "Reload page", size: 11, box: 20)
+    let chips: [String: StatusChip] = {
+        var d: [String: StatusChip] = [:]
+        for (k, sym, label) in [("keepAwake", "cup.and.saucer", "Keep awake"), ("updates", "arrow.down.circle", "Updates"), ("resources", "memorychip", "Resources"),
+                                ("terminal", "terminal", "Terminal"), ("ports", "powerplug", "Ports"), ("connections", "server.rack", "Connections")] {
+            d[k] = StatusChip(symbol: sym, label: label)
+        }
+        return d
+    }()
+    let cluster = NSStackView()
+    private var sepLast: Surface!, sepAvg: Surface!
+    private var leftStack: NSStackView!
     private var args: (bun: Bool, fell: Bool, block: Bool, bunMs: Int?, wkMs: Int?) = (true, false, true, nil, nil)
     private var pageTitle = ""
     private var flashWork: DispatchWorkItem?
@@ -153,10 +164,14 @@ final class StatusBar: Surface {
         fill = Theme.statusBG
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
         func sep() -> Surface { let s = Surface(); s.fill = Theme.hairline; s.widthAnchor.constraint(equalToConstant: 1).isActive = true; s.heightAnchor.constraint(equalToConstant: 12).isActive = true; return s }
-        let left = NSStackView(views: [engine, sep(), last, sep(), trackers, sep(), avg])
+        sepLast = sep(); sepAvg = sep()
+        let left = NSStackView(views: [engine, sepLast, last, sep(), trackers, sepAvg, avg]); leftStack = left
         left.orientation = .horizontal; left.spacing = 12; left.alignment = .centerY; left.translatesAutoresizingMaskIntoConstraints = false
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let right = NSStackView(views: [message, refresh])
+        cluster.orientation = .horizontal; cluster.spacing = 2; cluster.alignment = .centerY; cluster.translatesAutoresizingMaskIntoConstraints = false
+        for k in ["keepAwake", "updates", "resources", "terminal", "ports", "connections"] { cluster.addArrangedSubview(chips[k]!) }
+        cluster.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let right = NSStackView(views: [message, sep(), cluster, refresh])
         right.orientation = .horizontal; right.spacing = 8; right.alignment = .centerY; right.translatesAutoresizingMaskIntoConstraints = false
         addSubview(left); addSubview(right); addSubview(line)
         NSLayoutConstraint.activate([
@@ -164,7 +179,7 @@ final class StatusBar: Surface {
             left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), left.centerYAnchor.constraint(equalTo: centerYAnchor),
             right.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), right.centerYAnchor.constraint(equalTo: centerYAnchor),
             right.leadingAnchor.constraint(greaterThanOrEqualTo: left.trailingAnchor, constant: 16),
-            message.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+            message.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
             line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor),
             line.topAnchor.constraint(equalTo: topAnchor), line.heightAnchor.constraint(equalToConstant: 1),
         ])
@@ -174,6 +189,20 @@ final class StatusBar: Surface {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var mouseDownCanMoveWindow: Bool { false }
+
+    /// Narrow window: hide the title first, then the average, then the last load. Chips never hide.
+    override func layout() {
+        super.layout()
+        let chipsW = cluster.fittingSize.width + 1 + 20 + 8 * 3 + 14 + 12 + 16
+        let base = engine.fittingSize.width + trackers.fittingSize.width + 12 * 4 + 12
+        let lastW = last.fittingSize.width + 12 + 1, avgW = avg.fittingSize.width + 12 + 1
+        let w = bounds.width
+        var need = chipsW + base + lastW + avgW
+        let showAvg = need <= w; if !showAvg { need -= avgW }
+        let showLast = need <= w; if !showLast { need -= lastW }
+        let showMsg = showAvg && showLast && need + 120 <= w
+        for (v, on) in [(avg as NSView, showAvg), (sepAvg as NSView, showAvg), (last as NSView, showLast), (sepLast as NSView, showLast), (message as NSView, showMsg)] where v.isHidden == on { v.isHidden = !on }
+    }
 
     func update(bunMode: Bool, fellBack: Bool, blocking: Bool, bunMs: Int? = nil, webkitMs: Int? = nil) { args = (bunMode, fellBack, blocking, bunMs, webkitMs); render() }
 

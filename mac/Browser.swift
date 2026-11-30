@@ -29,8 +29,26 @@ final class PaddedCell: NSTextFieldCell {
 }
 
 final class Tab {
-    let web: WKWebView
-    init(config: WKWebViewConfiguration) { web = WKWebView(frame: .zero, configuration: config) }
+    private var webStore: WKWebView?
+    private let config: WKWebViewConfiguration
+    var onCreate: ((WKWebView) -> Void)?       // makeTab sets the navigation delegate here
+    init(config: WKWebViewConfiguration) { self.config = config }
+    /// Created on first use, which is also how a discarded or restored-but-never-shown tab comes back.
+    var web: WKWebView {
+        if let w = webStore { return w }
+        let w = WKWebView(frame: .zero, configuration: config)
+        webStore = w; onCreate?(w); return w
+    }
+    var webIfLoaded: WKWebView? { webStore }   // for loops that must not resurrect a tab
+    var isDiscarded: Bool { webStore == nil }
+    var wasDiscarded = false
+    var savedState: Any?                       // WKWebView.interactionState: back/forward list and scroll
+    func discard() {
+        guard let w = webStore else { return }
+        savedState = w.interactionState; wasDiscarded = true
+        w.stopLoading(); w.navigationDelegate = nil; w.removeFromSuperview()
+        webStore = nil
+    }
     var title = "New tab"
     var shown = ""
     var t0 = Date()
@@ -86,6 +104,20 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var term = TerminalPane(app: self)
     lazy var chat = ChatPane(app: self)
     lazy var toolsPop = ToolsPopover(app: self)
+    // status-bar cluster (Status.swift, Probes.swift)
+    lazy var keepAwake: KeepAwake = { let k = KeepAwake(); k.onChange = { [weak self] in self?.refreshChips(); self?.awakeTick() }; return k }()
+    lazy var portsPop = PortsPopover(app: self)
+    lazy var connectionsPop = ConnectionsPopover(app: self)
+    lazy var resourcesPop = ResourcesPopover(app: self)
+    lazy var updatesPop = UpdatesPopover(app: self)
+    let scanner = PortScanner(), sampler = ProcSampler(), updater = UpdateChecker()
+    var connSnap = ConnSnapshot()
+    var portsOurs: Int?, portsOther: Int?
+    var resSummary: String?
+    var updateInfos: [UpdateInfo] = []
+    var updateVersions: (bun: String, app: String) = ("?", "?")
+    var engineExit: String?
+    var awakeTimer: Timer?
     var curLayout = LayoutID.A
     var layoutC: [NSLayoutConstraint] = []
     var rootView: NSView!
@@ -115,8 +147,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func applyBlocking() {
         guard let l = ruleList else { return }
-        let ucs = [config.userContentController] + tabs.map { $0.web.configuration.userContentController }
-        for u in ucs { u.remove(l); if blocking { u.add(l) } }
+        let u = config.userContentController   // every tab shares this; never touch a discarded tab's web view
+        u.remove(l); if blocking { u.add(l) }
     }
     @objc func toggleBlocking() {
         blocking.toggle(); applyBlocking(); tab.web.reload()
@@ -125,6 +157,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func refreshChrome() {
         let has = tabs.indices.contains(cur)
         statusBar.update(bunMode: bunMode, fellBack: has ? tab.fellBack : false, blocking: blocking, bunMs: has ? tab.bunMs : nil, webkitMs: has ? tab.webkitMs : nil)
+        refreshChips()
     }
     func prewarm(_ host: String) { DispatchQueue.global(qos: .utility).async { var r: UnsafeMutablePointer<addrinfo>?; getaddrinfo(host, "443", nil, &r); if r != nil { freeaddrinfo(r) } } }
     func controlTextDidChange(_ n: Notification) {
@@ -240,6 +273,17 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
         statusBar.trackers.onClick = { [weak self] in self?.toggleBlocking() }
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
+        for (k, c) in statusChipList {
+            switch k {
+            case "keepAwake": c.onClick = { [weak self] in self?.toggleKeepAwake() }; c.onSecondary = { [weak self, weak c] in if let c = c { self?.keepAwakeMenu(from: c) } }
+            case "updates": c.onClick = { [weak self] in self?.toggleUpdates() }
+            case "resources": c.onClick = { [weak self] in self?.toggleResources() }
+            case "terminal": c.onClick = { [weak self] in self?.toggleTerminal() }
+            case "ports": c.onClick = { [weak self] in self?.togglePorts() }
+            default: c.onClick = { [weak self] in self?.toggleConnections() }
+            }
+        }
+        updater.localVersions { [weak self] b, a in self?.updateVersions = (b, a); self?.refreshChips() }
         counter.app = self
         config.userContentController.add(counter, name: TrackerCounter.name)
         config.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
@@ -290,6 +334,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "layouts": self.showChooser()
                         case "sidechat": self.applyLayout(.C)
                         case "tools": self.toggleTools()
+                        case "ports": self.togglePorts()
+                        case "connections": self.toggleConnections()
+                        case "resources": self.toggleResources()
+                        case "updates": self.toggleUpdates()
+                        case "awake": self.keepAwake.start(.h1)
                         case "pins":   // pin every tab but the last two, put the second-to-last in a folder
                             let loose = self.tabs.filter { !$0.pinned }
                             for t in loose.dropLast(2) { self.pin(t) }
@@ -344,7 +393,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
         t.space = space
-        t.web.navigationDelegate = self; t.web.autoresizingMask = [.width, .height]
+        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.autoresizingMask = [.width, .height] }
         return t
     }
     func restore() -> Bool {
@@ -490,6 +539,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("chat", "Side Chat", "bubble.left.and.magnifyingglass", "⌘;", "Chat pane next to the page", ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
         cmd("layout", "Choose Layout", "rectangle.split.3x1", "⇧⌘L", "Layouts A to G", ["layout", "panes", "split"]) { [weak self] in self?.showChooser() }
         cmd("tools", "Tools", "square.grid.2x2", nil) { [weak self] in self?.toggleTools() }
+        cmd("ports", "Ports", "powerplug", "⇧⌘P", "Listening ports on this Mac", ["ports", "listen", "localhost", "lsof"]) { [weak self] in self?.togglePorts() }
+        cmd("resources", "Resources", "memorychip", "⇧⌘M", "Memory and CPU per process and tab", ["memory", "ram", "cpu", "discard", "tabs"]) { [weak self] in self?.toggleResources() }
+        cmd("connections", "Connections", "server.rack", "⇧⌘C", "Engine, terminal, MCP agents", ["engine", "mcp", "agents", "status"]) { [weak self] in self?.toggleConnections() }
+        cmd("awake", "Keep Awake: now \(keepAwake.isOn ? "on" : "off")", "cup.and.saucer", "⇧⌘K", "Stops idle sleep while the browser runs", ["caffeinate", "sleep", "awake"]) { [weak self] in self?.toggleKeepAwake() }
+        cmd("updates", "Check for Updates", "arrow.down.circle", nil, "Bun and this app, only when you press Check", ["update", "upgrade", "version"]) { [weak self] in self?.toggleUpdates() }
         cmd("tips", "Show Tips", "lightbulb", nil) { [weak self] in self?.showTips() }
         if !q.isEmpty {
             let u = resolve(q)
@@ -535,6 +589,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, "Side Chat", #selector(toggleChat), ";")
         item(tlm, "Background Tasks (Stats)", #selector(showStats), "")
         item(tlm, "Choose Layout...", #selector(showChooser), "l", [.command, .shift])
+        item(tlm, "Ports", #selector(togglePorts), "p", [.command, .shift])
+        item(tlm, "Resources", #selector(toggleResources), "m", [.command, .shift])
+        item(tlm, "Connections", #selector(toggleConnections), "c", [.command, .shift])
+        item(tlm, "Keep Mac Awake", #selector(toggleKeepAwake), "k", [.command, .shift])
+        item(tlm, "Check for Updates", #selector(toggleUpdates), "")
         let spItem = NSMenuItem(title: "Space", action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: "Space"); spItem.submenu = sm
         item(sm, "New Space", #selector(newSpace), "n", [.command, .option])
         item(sm, "Next Space", #selector(nextSpace), "\t", [.control])
@@ -574,7 +633,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.stringValue = tab.shown
         reloadSidebar()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
-        if let u = tab.pending { tab.pending = nil; load(u) }
+        if let u = tab.pending {
+            tab.pending = nil
+            if let st = tab.savedState { tab.savedState = nil; tab.t0 = Date(); tab.web.interactionState = st } else { load(u) }
+        }
         save()
     }
     @objc func newTab() { addTab(url: nil); bar.stringValue = "" }
@@ -893,7 +955,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func dropPreview() {
         previewWork?.cancel(); previewWork = nil
         previewView?.removeFromSuperview(); previewView = nil
-        previewTab?.web.alphaValue = 1; previewTab = nil
+        previewTab?.webIfLoaded?.alphaValue = 1; previewTab = nil
     }
     /// Crossfade preview -> real WebKit page (0.18 s), then drop the preview.
     func revealReal(_ t: Tab, markWebKit: Bool) {
@@ -916,6 +978,20 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         var env = ProcessInfo.processInfo.environment
         env["EXIT_WITH_PARENT"] = "1"           // the engine quits if the app is killed, so no stray server stays on 7777
         p.environment = env
+        // Report why the engine died (for example port 7777 already taken) instead of failing silently.
+        let err = Pipe(); p.standardError = err
+        let tail = Box(Data())
+        err.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil } else { tail.v.append(d); if tail.v.count > 2048 { tail.v = tail.v.suffix(2048) } }
+        }
+        p.terminationHandler = { [weak self, weak p] q in DispatchQueue.main.async {
+            guard let s = self, s.engine === p else { return }
+            let last = String(data: tail.v, encoding: .utf8)?.split(separator: "\n").last.map(String.init) ?? ""
+            s.engineExit = last.contains("EADDRINUSE") || last.contains("in use") ? "port 7777 in use" : "exit \(q.terminationStatus)"
+            s.engine = nil; s.engineReady = false; s.refreshChrome()
+        } }
+        engineExit = nil
         try? p.run(); engine = p
     }
     @objc func toggleEngine() {
@@ -927,7 +1003,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: WKNavigationDelegate
-    func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.web === w } }
+    func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.webIfLoaded === w } }
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if let h = r.response as? HTTPURLResponse {
             owner(w)?.status = h.statusCode
@@ -1054,7 +1130,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         config.websiteDataStore = WKWebsiteDataStore.nonPersistent()   // cold cache every load
         applyBlocking()
         let old = tabs; addTab(url: nil)
-        old.forEach { $0.web.removeFromSuperview() }; tabs = [tab]; cur = 0; reloadSidebar()
+        old.forEach { $0.webIfLoaded?.removeFromSuperview() }; tabs = [tab]; cur = 0; reloadSidebar()
         load(URL(string: u)!)
         let w = DispatchWorkItem { [weak self] in if let t = self?.tabs.first { self?.benchDone(t, ms: 20000, err: "timeout") } }
         benchWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: w)
@@ -1084,7 +1160,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.terminate(nil)
     }
 
-    func applicationWillTerminate(_ n: Notification) { saveNow(); engine?.terminate(); term.terminate() }
+    func applicationWillTerminate(_ n: Notification) { saveNow(); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
