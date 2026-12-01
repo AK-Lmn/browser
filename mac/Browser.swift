@@ -306,6 +306,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
         toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
         toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
+        toolbar.downloads.onClick = { [weak self] in self?.toggleDownloads() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
         statusBar.trackers.onClick = { [weak self] in self?.toggleBlocking() }
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
@@ -1125,6 +1126,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                 return
             }
         }
+        if #available(macOS 11.3, *), DownloadManager.wantsDownload(r) { decisionHandler(.download); return }
         decisionHandler(.allow)
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
