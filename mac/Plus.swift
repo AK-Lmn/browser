@@ -281,6 +281,7 @@ final class PlusPopover: NSPopover {
     private let ask = AskComposer()
     private let stack = NSStackView()
     private var blockSwitch: NSSwitch?
+    private lazy var modelPop = ModelPopover(app: app)
 
     init(app: App) {
         self.app = app
@@ -357,6 +358,13 @@ final class PlusPopover: NSPopover {
         full(ListRow(symbol: "chart.bar", title: L("plus.stats"), subtitle: L("plus.stats_sub"), trailing: nil, keycaps: ["\u{2318}", "Y"]) { [weak self] in
             self?.performClose(nil); self?.app.showStats() })
 
+        full(ListRow(symbol: "paperclip", title: L("plus.attach"), subtitle: L("plus.attach_sub"), trailing: nil) { [weak self] in
+            self?.performClose(nil); self?.attachFiles() })
+        full(ListRow(symbol: "puzzlepiece", title: L("plus.plugins"), subtitle: L("plus.plugins_sub"), trailing: nil) { [weak self] in
+            self?.performClose(nil); self?.app.showMCP() })
+        full(ListRow(symbol: "link", title: L("plus.connectors"), subtitle: L("plus.connectors_sub"), trailing: nil) { [weak self] in
+            self?.performClose(nil); self?.app.openChip("https://chat.flisk.si/", "") })
+
         // D: strip
         let strip = NSStackView(); strip.distribution = .fillEqually; strip.spacing = 6; strip.translatesAutoresizingMaskIntoConstraints = false
         func tile(_ s: String, _ title: String, _ f: @escaping () -> Void) -> Pressable {
@@ -368,6 +376,16 @@ final class PlusPopover: NSPopover {
             p.setAccessibilityRole(.button); p.setAccessibilityLabel(title); p.toolTip = title
             return p
         }
+        let bottom = NSStackView(); bottom.distribution = .fillEqually; bottom.spacing = 6; bottom.translatesAutoresizingMaskIntoConstraints = false
+        bottom.addArrangedSubview(tile("mic", L("plus.dictate")) { [weak self] in
+            self?.performClose(nil); NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) })
+        bottom.addArrangedSubview(tile("desktopcomputer", L("plus.computers")) { [weak self] in
+            self?.performClose(nil); self?.app.openChip("https://chat.flisk.si/", "") })
+        var modelTile: Pressable!
+        modelTile = tile("cpu", L("plus.model")) { [weak self] in
+            guard let s = self else { return }; s.modelPop.reload(); s.modelPop.show(relativeTo: modelTile.bounds, of: modelTile, preferredEdge: .maxY) }
+        bottom.addArrangedSubview(modelTile)
+        full(bottom)
         let pinned = app.tabs.indices.contains(app.cur) && app.tab.pinned
         strip.addArrangedSubview(tile("chart.bar.doc.horizontal", L("tip.stats")) { [weak self] in self?.performClose(nil); self?.app.showStats() })
         strip.addArrangedSubview(tile(pinned ? "pin.slash" : "pin", L("tip.pin")) { [weak self] in self?.performClose(nil); self?.app.togglePin() })
@@ -388,8 +406,54 @@ final class PlusPopover: NSPopover {
         contentSize = stack.superview!.fittingSize
     }
 
+    private func attachFiles() {
+        let o = NSOpenPanel(); o.allowsMultipleSelection = true; o.canChooseDirectories = false
+        guard o.runModal() == .OK else { return }
+        o.urls.forEach { app.addTab(url: $0) }
+    }
+
     @objc private func flip(_ s: NSSwitch?) {
         app.toggleBlocking()
         rebuild()
+    }
+}
+
+// MARK: AI model picker
+
+/// Choices: the two local engines (Bun reader, WebKit) and the chat.flisk.si models. The chat choice is only remembered.
+final class ModelPopover: NSPopover {
+    unowned let app: App
+    static let chatModels = ["Mistral Small 3.1", "Llama 3.1 8B"]
+    private let stack = NSStackView()
+    init(app: App) {
+        self.app = app
+        super.init()
+        behavior = .transient; animates = !reduceMotion
+        let host = NSVisualEffectView(); host.material = .popover; host.blendingMode = .behindWindow; host.state = .active
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 2
+        stack.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(stack)
+        NSLayoutConstraint.activate([
+            host.widthAnchor.constraint(equalToConstant: 280),
+            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 10), stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -10),
+            stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 10), stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -10),
+        ])
+        let vc = NSViewController(); vc.view = host; contentViewController = vc
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func reload() {
+        stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let chosen = UserDefaults.standard.string(forKey: "plus.model") ?? ""
+        func add(_ symbol: String, _ title: String, _ sub: String, on: Bool, _ f: @escaping () -> Void) {
+            let tick = NSImageView(image: sym("checkmark", 13, .semibold) ?? NSImage()); tick.contentTintColor = Theme.text2
+            let r = ListRow(symbol: symbol, title: title, subtitle: sub, trailing: on ? tick : nil) { [weak self] in self?.performClose(nil); f() }
+            stack.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        add("bolt.horizontal.fill", L("plus.model_bun"), L("plus.model_bun_sub"), on: app.bunMode) { [app] in if !app.bunMode { app.toggleEngine() } }
+        add("safari", L("plus.model_webkit"), L("plus.model_webkit_sub"), on: !app.bunMode) { [app] in if app.bunMode { app.toggleEngine() } }
+        for m in ModelPopover.chatModels {
+            add("sparkles", m, "chat.flisk.si", on: chosen == m) { UserDefaults.standard.set(m, forKey: "plus.model") }
+        }
+        contentSize = stack.superview!.fittingSize
     }
 }
