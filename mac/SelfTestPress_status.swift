@@ -1,4 +1,5 @@
 import Cocoa
+import WebKit
 
 // Press checks for the status area: the status bar (engine, trackers and refresh pills, and the eight chips) and the
 // controls inside the Keep Awake menu, Updates, Ports, Connections, Remote and profile menu.
@@ -26,6 +27,24 @@ import Cocoa
 // MARK: helpers (file-private)
 
 fileprivate func psWalk(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(psWalk) }
+
+/// The time origin of the page's current document, or nil when the page cannot run script yet.
+fileprivate func psDocumentStamp(_ w: WKWebView, _ got: @escaping (String?) -> Void) {
+    w.evaluateJavaScript("String(performance.timeOrigin)") { v, _ in got(v as? String) }
+}
+
+/// Polls the document stamp every 0.1 s; `done` gets true once it differs from `before` (a new document), false at the deadline.
+fileprivate func psDocumentStampChanged(_ w: WKWebView, from before: String?, within: TimeInterval, _ done: @escaping (Bool) -> Void) {
+    let deadline = Date().addingTimeInterval(within)
+    func tick() {
+        psDocumentStamp(w) { now in
+            if let now = now, now != before { done(true) }
+            else if Date() >= deadline { done(false) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: tick) }
+        }
+    }
+    tick()
+}
 
 fileprivate func psVisible(_ v: NSView) -> Bool { v.window != nil && !v.isHiddenOrHasHiddenAncestor }
 
@@ -109,18 +128,60 @@ fileprivate func psClick(_ v: NSView) -> Bool {
     v.mouseDown(with: e); return true
 }
 
+/// Calls `go` once no Updates check is running. A running check shows its row as "checking" and, when it ends, replaces
+/// the update info, so a check that injects a card must wait for it. `go` gets false when one is still running at the deadline.
+fileprivate func psUpdatesIdle(_ app: App, within: TimeInterval, _ go: @escaping (Bool) -> Void) {
+    psWait(within, { () -> Bool? in
+        let running = (Mirror(reflecting: app.updatesPop).descendant("checking") as? Set<String>) ?? []
+        return running.isEmpty ? true : nil
+    }) { idle in go(idle == true) }
+}
+
 /// Presses a status chip, closing its popover first if it is open, so the press always opens it.
 fileprivate func psOpen(_ app: App, _ key: String, _ pop: NSPopover) -> Bool {
     guard let chip = app.statusBar.chips[key] else { return false }
-    if pop.isShown { pop.performClose(nil) }
+    // close() is immediate. performClose() animates, so isShown can stay true for a moment and the press below would
+    // see an open popover and close it again.
+    if pop.isShown { pop.close() }
     _ = chip.accessibilityPerformPress()
     return true
+}
+
+/// Makes sure the Ports popover lists a listener of ours. If none is listed, starts a small server in the Terminal pane
+/// (bound to 127.0.0.1; a child of the shell, so the scan counts it as the terminal's) and waits for it to show. `ready`
+/// gets the stop function to call after the check and whether a listener of ours is listed. The popover is open on return.
+fileprivate func psEnsureOurs(_ app: App, _ ready: @escaping (_ stop: @escaping () -> Void, _ ok: Bool) -> Void) {
+    _ = psOpen(app, "ports", app.portsPop)
+    psWait(0.3, { () -> Pressable? in psOursRow(psRoot(app.portsPop)) }) { existing in
+        if existing != nil { return ready({}, true) }
+        let termWas = app.term.shown, visibleWas = app.visibleTerminal
+        if !visibleWas { app.setPane(.terminal, on: true) } else if !app.term.shown { app.term.show() }
+        let port = 8765
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            psTerm(app, "python3 -m http.server \(port) --bind 127.0.0.1\n")
+            var ticks = 0
+            psWait(8, { () -> Pressable? in
+                // the popover rescans every 3 s; a scan on each second of waiting shows the server sooner
+                ticks += 1; if ticks % 10 == 0 { app.portsPop.refresh() }
+                return psOursRow(psRoot(app.portsPop))
+            }) { row in
+                let stop: () -> Void = {
+                    psTerm(app, "\u{03}")                             // Ctrl-C ends the server
+                    psTerm(app, "\u{15}")                             // Ctrl-U clears anything typed after it
+                    if !termWas { app.setPane(.terminal, on: false) }
+                }
+                ready(stop, row != nil)
+            }
+        }
+    }
 }
 
 /// Presses a chip whose only effect is its popover opening, then closes the popover.
 fileprivate func psChipOpens(_ app: App, _ key: String, _ pop: NSPopover, _ done: @escaping SelfTest.Done) {
     guard psOpen(app, key, pop) else { return done(.fail("\(key) chip is not in the status bar")) }
-    SelfTest.expect(within: 2, { pop.isShown }, pass: "\(key) chip opened its popover", fail: "\(key) chip opened no popover") { o in
+    let chip = app.statusBar.chips[key]
+    let state = "popover shown \(pop.isShown), chip in window \(chip?.window != nil), chip hidden \(chip?.isHiddenOrHasHiddenAncestor ?? true), chip frame \(chip?.frame ?? .zero), just closed \(PopoverToggle.justClosed(pop))"
+    SelfTest.expect(within: 2, { pop.isShown }, pass: "\(key) chip opened its popover", fail: "\(key) chip opened no popover (\(state))") { o in
         pop.performClose(nil); done(o)
     }
 }
@@ -132,6 +193,16 @@ fileprivate func psNewTabIndex(_ app: App, _ before: Set<ObjectIdentifier>) -> I
 
 extension SelfTest {
     static func seedPress_status(_ app: App) {
+
+        // MARK: status bar in view
+
+        register("press-status-bar-visible") { app, done in
+            // The layout-key checks end on the last layout (L), which has no sidebar and hides the status bar, so every
+            // chip below was out of view. Go back to layout A, which has both.
+            if app.statusBar.isHidden { app.switchLayout(.A) }
+            expect(within: 2, { !app.statusBar.isHidden }, pass: "status bar shown in layout \(app.curLayout.key)",
+                   fail: "status bar still hidden in layout \(app.curLayout.key)", done)
+        }
 
         // MARK: Keep Awake
 
@@ -191,36 +262,42 @@ extension SelfTest {
         }
 
         register("press-updates-notes") { app, done in
-            // Wiring only: the notes button opens the default browser, so it is not pressed.
-            let saved = app.updateInfos
-            app.updateInfos.append(UpdateInfo(name: "Bun", current: "1.0.0", latest: "1.1.0", behind: 1, checkedAt: Date(),
-                                              error: nil, notes: URL(string: "https://example.invalid/release-notes")))
-            guard psOpen(app, "updates", app.updatesPop) else { app.updateInfos = saved; return done(.fail("updates chip is not in the status bar")) }
-            psWait(2, { () -> HoverButton? in psButton(psRoot(app.updatesPop), L("upd.notes")) }) { b in
-                app.updateInfos = saved; app.updatesPop.performClose(nil)
-                guard let b = b, b.isEnabled, b.onClick != nil else { return done(.fail("Release notes button missing or not wired")) }
-                done(.pass("Release notes button is on the update card and wired to its link (not pressed: it opens the browser)"))
+            psUpdatesIdle(app, within: 10) { idle in
+                guard idle else { return done(.fail("an update check is still running after 10 s")) }
+                // Wiring only: the notes button opens the default browser, so it is not pressed.
+                let saved = app.updateInfos
+                app.updateInfos.removeAll { $0.name == "Bun" }; app.updateInfos.append(UpdateInfo(name: "Bun", current: "1.0.0", latest: "1.1.0", behind: 1, checkedAt: Date(),
+                                                  error: nil, notes: URL(string: "https://example.invalid/release-notes")))
+                guard psOpen(app, "updates", app.updatesPop) else { app.updateInfos = saved; return done(.fail("updates chip is not in the status bar")) }
+                psWait(2, { () -> HoverButton? in psButton(psRoot(app.updatesPop), L("upd.notes")) }) { b in
+                    app.updateInfos = saved; app.updatesPop.performClose(nil)
+                    guard let b = b, b.isEnabled, b.onClick != nil else { return done(.fail("Release notes button missing or not wired")) }
+                    done(.pass("Release notes button is on the update card and wired to its link (not pressed: it opens the browser)"))
+                }
             }
         }
 
         register("press-updates-type-upgrade") { app, done in
-            // Type button: closes the popover, shows the terminal and types the upgrade command with no Return.
-            let saved = app.updateInfos, termWas = app.term.shown
-            func restore() { app.updateInfos = saved }
-            app.updateInfos.append(UpdateInfo(name: "Bun", current: "1.0.0", latest: "1.1.0", behind: 1, checkedAt: Date(),
-                                              error: nil, notes: nil))
-            guard psOpen(app, "updates", app.updatesPop) else { restore(); return done(.fail("updates chip is not in the status bar")) }
-            psWait(2, { () -> HoverButton? in psButton(psRoot(app.updatesPop), L("upd.type_term")) }) { b in
-                guard let b = b else { app.updatesPop.performClose(nil); restore(); return done(.fail("no update card with a type button")) }
-                b.performClick(nil)
-                expect(within: 2, { !app.updatesPop.isShown && app.term.shown },
-                       pass: "type button closed the popover and showed the terminal",
-                       fail: "type button did not show the terminal") { o in
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        psTerm(app, "\u{15}")                        // Ctrl-U: clear the typed line; nothing ran
-                        if !termWas { app.setPane(.terminal, on: false) }
-                        restore()
-                        done(o)
+            psUpdatesIdle(app, within: 10) { idle in
+                guard idle else { return done(.fail("an update check is still running after 10 s")) }
+                // Type button: closes the popover, shows the terminal and types the upgrade command with no Return.
+                let saved = app.updateInfos, termWas = app.term.shown
+                func restore() { app.updateInfos = saved }
+                app.updateInfos.removeAll { $0.name == "Bun" }; app.updateInfos.append(UpdateInfo(name: "Bun", current: "1.0.0", latest: "1.1.0", behind: 1, checkedAt: Date(),
+                                                  error: nil, notes: nil))
+                guard psOpen(app, "updates", app.updatesPop) else { restore(); return done(.fail("updates chip is not in the status bar")) }
+                psWait(2, { () -> HoverButton? in psButton(psRoot(app.updatesPop), L("upd.type_term")) }) { b in
+                    guard let b = b else { app.updatesPop.performClose(nil); restore(); return done(.fail("no update card with a type button")) }
+                    b.performClick(nil)
+                    expect(within: 2, { !app.updatesPop.isShown && app.term.shown },
+                           pass: "type button closed the popover and showed the terminal",
+                           fail: "type button did not show the terminal") { o in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                            psTerm(app, "\u{15}")                        // Ctrl-U: clear the typed line; nothing ran
+                            if !termWas { app.setPane(.terminal, on: false) }
+                            restore()
+                            done(o)
+                        }
                     }
                 }
             }
@@ -252,18 +329,24 @@ extension SelfTest {
 
         register("press-ports-row-copy") { app, done in
             let saved = psClipboard()
-            guard psOpen(app, "ports", app.portsPop) else { return done(.fail("ports chip is not in the status bar")) }
-            psWait(5, { () -> Pressable? in psOursRow(psRoot(app.portsPop)) }) { row in
-                guard let row = row else {
-                    app.portsPop.performClose(nil); psSetClipboard(saved)
-                    return done(.fail("no listener of ours on the Ports popover within 5 s"))
+            psEnsureOurs(app) { stop, listed in
+                guard listed else {
+                    app.portsPop.performClose(nil); psSetClipboard(saved); stop()
+                    return done(.fail("no listener of ours on the Ports popover within 8 s"))
                 }
-                psSetClipboard("")
-                _ = row.accessibilityPerformPress()
-                expect(within: 2, { psClipboard().hasPrefix("127.0.0.1:") },
-                       pass: "listener row copied its 127.0.0.1 address to the clipboard",
-                       fail: "listener row did not copy its address") { o in
-                    psSetClipboard(saved); app.portsPop.performClose(nil); done(o)
+                psWait(5, { () -> Pressable? in psOursRow(psRoot(app.portsPop)) }) { row in
+                    guard let row = row else {
+                        app.portsPop.performClose(nil); psSetClipboard(saved); stop()
+                        return done(.fail("listener of ours disappeared from the Ports popover"))
+                    }
+                    psSetClipboard("")
+                    _ = row.accessibilityPerformPress()
+                    expect(within: 2, { psClipboard().hasPrefix("127.0.0.1:") },
+                           pass: "listener row copied its 127.0.0.1 address to the clipboard",
+                           fail: "listener row did not copy its address") { o in
+                        psSetClipboard(saved); app.portsPop.performClose(nil); stop()
+                        done(o)
+                    }
                 }
             }
         }
@@ -329,21 +412,23 @@ extension SelfTest {
         }
 
         register("press-ports-row-open") { app, done in
-            guard psOpen(app, "ports", app.portsPop) else { return done(.fail("ports chip is not in the status bar")) }
-            psWait(4, { () -> HoverButton? in psOpenButton(psRoot(app.portsPop)) }) { b in
-                guard let b = b else {
-                    app.portsPop.performClose(nil)
-                    return done(.fail("no port owned by the terminal to open (start a server in the terminal)"))
-                }
-                let ids = Set(app.tabs.map { ObjectIdentifier($0) }), n = app.tabs.count
-                b.performClick(nil)
-                expect(within: 2, {
-                    app.tabs.count == n + 1 && !ids.contains(ObjectIdentifier(app.tab))
-                        && SelfTest.address(app, app.tab).hasPrefix("http://127.0.0.1:")
-                }, pass: "open button opened the port in a new selected tab",
-                   fail: "open button did not open the port in a new tab") { o in
-                    if let i = psNewTabIndex(app, ids) { app.close(at: i) }
-                    done(o)
+            psEnsureOurs(app) { stop, listed in
+                psWait(listed ? 4 : 0.1, { () -> HoverButton? in psOpenButton(psRoot(app.portsPop)) }) { b in
+                    guard let b = b else {
+                        app.portsPop.performClose(nil); stop()
+                        return done(.fail("no port owned by the terminal to open (its server did not show within 8 s)"))
+                    }
+                    let ids = Set(app.tabs.map { ObjectIdentifier($0) }), n = app.tabs.count
+                    b.performClick(nil)
+                    expect(within: 2, {
+                        app.tabs.count == n + 1 && !ids.contains(ObjectIdentifier(app.tab))
+                            && SelfTest.address(app, app.tab).hasPrefix("http://127.0.0.1:")
+                    }, pass: "open button opened the port in a new selected tab",
+                       fail: "open button did not open the port in a new tab") { o in
+                        if let i = psNewTabIndex(app, ids) { app.close(at: i) }
+                        app.portsPop.performClose(nil); stop()
+                        done(o)
+                    }
                 }
             }
         }
@@ -434,11 +519,16 @@ extension SelfTest {
         register("press-status-refresh") { app, done in
             psWait(3, { () -> Bool? in app.tab.web.isLoading ? nil : true }) { idle in
                 guard idle == true else { return done(.fail("page still loading after 3 s, so refresh would stop it, not reload")) }
-                let before = app.tab.loadID
-                app.statusBar.refresh.performClick(nil)
-                expect(within: 2, { app.tab.web.isLoading || app.tab.loadID != before },
-                       pass: "refresh started a reload of the page",
-                       fail: "refresh started no reload") { o in done(o) }
+                let web = app.tab.web
+                // A reload makes a new document, which has a new time origin. isLoading is too brief to poll for on a
+                // local page, so the check watches the document instead.
+                psDocumentStamp(web) { before in
+                    app.statusBar.refresh.performClick(nil)
+                    psDocumentStampChanged(web, from: before, within: 3) { changed in
+                        done(changed ? .pass("refresh reloaded the page (new document)")
+                                     : .fail("refresh started no reload (document stamp \(before ?? "nil") unchanged, web url \(web.url?.absoluteString ?? "nil"))"))
+                    }
+                }
             }
         }
 
