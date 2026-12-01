@@ -248,6 +248,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             s.rowAnchor = t.id
             if !s.markedRows.isEmpty { s.markedRows = []; s.paintRows() }
         }
+        table.onClickDone = { [weak self] r in
+            guard let s = self, s.rows.indices.contains(r), case .nav(let k) = s.rows[r], k.isInput else { return }
+            s.window.makeFirstResponder(s.navField(k))   // a click anywhere on the Search / Ask row puts the cursor in its field
+        }
         table.onShiftClick = { [weak self] r in
             guard let s = self, s.rows.indices.contains(r), case .tab(let t, _) = s.rows[r] else { return false }
             s.rowShiftSelect(t); return true   // select a range, do not switch tabs
@@ -837,7 +841,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let pins = visible.filter { $0.pinned }
         for t in pins where t.pinnedURL != nil && t.faviconHost != safeHost(t.pinnedURL?.host ?? "") { fetchFavicon(t) }   // once per tile: the cache answers it, else one request to the pinned host
         gridH.constant = SB.gridHeight(pins.count)
-        sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
+        sep1.isHidden = true   // the New Tab | New Agent row draws its own divider; a second hairline above it showed as a double line
+        scrollTop.constant = pins.isEmpty ? -3 : 8
         grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) }, selectionMenu: { self.pinSelectionMenu($0) })
         spaceBtn.attributedTitle = NSAttributedString(string: curSpace.name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)])
@@ -862,7 +867,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             // a double click renames the folder (rowDouble); only the first click of the pair toggles it
             let clicks = NSApp.currentEvent?.clickCount ?? 1
             DispatchQueue.main.async { self.folderClick(f, clickCount: clicks) }
-        case .nav(let k): if !k.isInput { DispatchQueue.main.async { self.openNav(k) } }   // Search and Ask rows are text fields: a click only focuses them
+        case .nav(let k):
+            // Search and Ask rows are text fields: a click anywhere on the row (not only on the text strip) puts the cursor in the field
+            if !k.isInput { DispatchQueue.main.async { self.openNav(k) } }
         case .newTab: break   // two buttons (New Tab | New Agent) handle their own clicks; selecting the row must not open a tab
         }
         return false

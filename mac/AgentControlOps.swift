@@ -56,6 +56,8 @@ extension AgentControl {
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
         case "context_menu": contextMenu(o, app, done); return true
+        case "click_nav": clickNav(o, app, done); return true
+        case "type_keys": typeKeys(o, app, done); return true
         case "click_row": clickRow(o, app, done); return true
         case "click_pin": clickPin(o, app, done); return true
         case "select_pins": selectPins(o, app, done); return true
@@ -236,6 +238,40 @@ extension AgentControl {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "menu": titles, "hit": view.map { String(describing: type(of: $0)) } ?? "nil", "tabs": app.tabs.count]) }
     }
 
+    /// Real mouse click (queued NSEvents, in-app only) on the Search / Ask / Artifacts row of the sidebar. `kind`: search | ask | artifacts.
+    static func clickNav(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        guard let kind = NavKind.allCases.first(where: { "\($0)" == (o["kind"] as? String ?? "") }) else { return done(fail("kind must be search, ask or artifacts")) }
+        guard let r = app.rows.firstIndex(where: { if case .nav(let k) = $0 { return k == kind }; return false }) else { return done(fail("that row is not shown (sidebar too narrow or hidden)")) }
+        app.table.scrollRowToVisible(r)
+        let rect = app.table.rect(ofRow: r)
+        let p = app.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
+        let before = appState(app)
+        NSApp.postEvent(d, atStart: false); NSApp.postEvent(u, atStart: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            var s = appState(app); s["first_responder"] = w.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+            if let t = w.firstResponder as? NSTextView { s["field_text"] = t.string; s["editing"] = (t.delegate as? NavField)?.kind.titleKey ?? "other field" }
+            if kind.isInput { let f = app.navField(kind); s["nav_field"] = "editable:\(f.isEditable) selectable:\(f.isSelectable) enabled:\(f.isEnabled) inWindow:\(f.window != nil) frame:\(f.frame) hidden:\(f.isHiddenOrHasHiddenAncestor) acceptsFR:\(f.acceptsFirstResponder) isFR:\(w.firstResponder === f || (w.firstResponder as? NSTextView)?.delegate === f)" }
+            done(["ok": true, "effect": stateDiff(before, appState(app)), "state": s])
+        }
+    }
+
+    /// Types `text` into whatever has keyboard focus in the main window (key events, like a user), then Return when `return` is true.
+    static func typeKeys(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window, let text = o["text"] as? String, text.count <= 500 else { return done(fail("text (max 500 chars) is required")) }
+        let before = appState(app)
+        func key(_ c: String, _ code: UInt16) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) { w.sendEvent(e) } }
+        for ch in text { key(String(ch), 0) }
+        let typed = (w.firstResponder as? NSTextView)?.string ?? ""
+        if o["return"] as? Bool == true { key("\r", 36) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            let after = (w.firstResponder as? NSTextView)?.string ?? ""
+            done(["ok": true, "field_before_return": typed, "field_after": after, "first_responder": w.firstResponder.map { String(describing: type(of: $0)) } ?? "nil", "effect": stateDiff(before, appState(app))])
+        }
+    }
+
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
         guard let path = o["path"] as? String, !path.isEmpty else { return done(fail("path is required, e.g. Tools>Agent Control")) }
         var menu = NSApp.mainMenu
@@ -281,6 +317,12 @@ extension AgentControl {
         s["palette"] = app.palette.isOpen; s["tip"] = TipModal.current != nil; s["layout_chooser"] = LayoutChooser.current != nil
         s["language_picker"] = LanguagePicker.current != nil; s["window_title"] = app.window?.title ?? ""
         s["agent_control"] = shared.isOn
+        s["agent_chooser"] = AgentChooser.current != nil
+        // what has keyboard focus, so a test can check "the cursor is in the address bar" or "in the Search row"
+        if let r = app.window?.firstResponder {
+            if let t = r as? NSTextView, let d = t.delegate as? NSView { s["focus"] = d === app.bar ? "address-bar" : (d as? NavField).map { "nav-\($0.kind)" } ?? "text:\(type(of: d))" }
+            else { s["focus"] = String(describing: type(of: r)) }
+        }
         return s
     }
 
