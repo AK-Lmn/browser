@@ -150,7 +150,8 @@ function tree(o){
   var lines=[],total=0;
   function emit(depth,text){total++;if(lines.length<cap)lines.push(new Array(depth+1).join('  ')+text)}
   function line(el,role,depth){
-    var name=cut(nameOf(el),ax?80:60),p=role+(name?' "'+name+'"':'');
+    var box_=/^(banner|navigation|main|complementary|contentinfo|search|form|region|dialog|list|table|row|alert|status)$/.test(role);
+    var name=box_?cut(el.getAttribute('aria-label')||'',60):cut(nameOf(el),ax?80:60),p=role+(name?' "'+name+'"':'');
     var x=[];
     if(role==='heading')x.push('h'+(el.tagName[1]||el.getAttribute('aria-level')||'?'));
     if(role==='link'){var h=el.getAttribute('href');if(h)x.push('-> '+cut(h,80))}

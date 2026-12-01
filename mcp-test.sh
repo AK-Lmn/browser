@@ -14,12 +14,13 @@ printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"s
 printf '%s\n' '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"fetch_page","arguments":{"url":"https://example.com"}}}'
 printf '%s\n' '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"browser_stats","arguments":{}}}'
 # real page tools (Agent Control)
+call 9 enable_agent_control '{}'
 call 10 list_tabs '{}'
 call 11 get_dom_outline "{\"url\":\"$URL\"}"
-call 12 query_selector '{"role":"link"}'
+call 12 query_selector '{"role":"link","name":"Learn"}'
 call 13 accessibility_snapshot '{}'
-call 14 wait_for '{"text":"Example","timeout_ms":3000}'
-call 15 assert_text_or_state '{"checks":[{"selector":"h1","text_contains":"Example"},{"url_matches":"example"}]}'
+call 14 wait_for '{"text":"Example Domain","timeout_ms":3000}'
+call 15 assert_text_or_state '{"checks":[{"title_contains":"Example"},{"url_matches":"example"}]}'
 call 16 get_console_and_network '{}'
 call 17 fill_form '{"fields":{"#nope":"x"}}'
 call 18 click '{"role":"link","name":"Learn more"}'

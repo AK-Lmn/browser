@@ -154,7 +154,9 @@ const handlers: Record<string, (a: any) => Promise<any>> = {
   async list_tabs() {
     const r = need(await rpc({ op: "tabs" }))
     if (!r.tabs.length) return "No tabs."
-    return clip(r.tabs.map((t: any) => `${t.current ? "*" : " "} ${t.id}  "${String(t.title).slice(0, 60)}"  ${String(t.url).slice(0, 160)}${t.loading ? "  (loading)" : ""}${t.loaded ? "" : "  (not loaded)"}`).join("\n"))
+    const all = [...r.tabs.filter((t: any) => t.agent || t.current), ...r.tabs.filter((t: any) => !t.agent && !t.current)]
+    const shown = all.slice(0, 40)
+    return clip(shown.map((t: any) => `${t.current ? "*" : " "} ${t.id}  "${String(t.title).slice(0, 60)}"  ${String(t.url).slice(0, 160)}${t.loading ? "  (loading)" : ""}${t.loaded ? "" : "  (not loaded)"}${t.agent ? "  (agent tab)" : ""}`).join("\n") + (all.length > shown.length ? `\n[truncated: 40 of ${all.length} tabs; agent tabs and the current tab come first]` : ""))
   },
 
   async get_dom_outline(a) {

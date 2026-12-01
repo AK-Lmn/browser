@@ -263,7 +263,7 @@ final class AgentControl {
             }
             waitLoaded(t, app, timeout: timeout, grace: 0.3, done)
         case "settle":
-            waitLoaded(t, app, timeout: timeout, grace: 0.05, done)
+            waitLoaded(t, app, timeout: timeout, grace: 0.3, done)   // a click's navigation starts a moment later
         case "eval":
             guard let js = o["js"] as? String, !js.isEmpty else { return done(fail("js is empty")) }
             guard t.pending == nil, let w = t.webIfLoaded else { return done(fail("tab is not loaded yet; navigate it or select it first")) }
