@@ -240,13 +240,12 @@ final class AskComposer: Surface, NSTextViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// https chat.flisk.si/?mode=search&q=...; URLComponents does the encoding. Question capped at 2000 chars.
+    /// https chat.flisk.si/?mode=search&q=...; q is percent-encoded like searchURL (URLComponents leaves + unescaped, which the server reads as a space). Question capped at 2000 chars.
     static func askURL(_ q: String) -> URL? {
         let t = String(q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
         if t.isEmpty { return nil }
-        var c = URLComponents(); c.scheme = "https"; c.host = "chat.flisk.si"; c.path = "/"
-        c.queryItems = [URLQueryItem(name: "mode", value: "search"), URLQueryItem(name: "q", value: t)]
-        return c.url
+        guard let enc = t.addingPercentEncoding(withAllowedCharacters: queryValueChars) else { return nil }
+        return URL(string: "https://chat.flisk.si/?mode=search&q=" + enc)
     }
     func clear() { text.string = ""; refresh() }
     func focus() { window?.makeFirstResponder(text) }
