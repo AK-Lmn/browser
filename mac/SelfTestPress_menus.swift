@@ -118,6 +118,11 @@ extension SelfTest {
                    pass: "private window opened",
                    fail: "no new private window after the menu item") { o in
                 for w in privateWindows() where !before.contains(ObjectIdentifier(w)) { w.close() }
+                // Closing the private window hands the menu back only when the main window is key again, and that
+                // happens on a later run-loop turn. Do it now, so the next check does not press items that still
+                // target the closed window's App.
+                app.window.makeKeyAndOrderFront(nil)
+                app.claimFocus()
                 done(o)
             }
         }
@@ -332,9 +337,13 @@ extension SelfTest {
                 return done(.fail("Quick Panel item not in the Tab menu"))
             }
             if app.plus.isShown { app.plus.performClose(nil) }
+            // A menu is pressed in the active app; a transient popover closes when its app is not active.
+            NSApp.activate(ignoringOtherApps: true)
+            app.window.makeKeyAndOrderFront(nil)
             guard pmPress(app, item) else { return done(.fail("Quick Panel item disabled or not sent")) }
+            let state = "side shown \(app.sideShown), button hidden \(app.plusBtn.isHiddenOrHasHiddenAncestor), button in window \(app.plusBtn.window != nil), item target is app \(item.target === app), shown at once \(app.plus.isShown), key \(app.window.isKeyWindow)"
             expect(within: 2, { app.plus.isShown }, pass: "quick panel popover shown",
-                   fail: "quick panel not shown after the menu item") { o in
+                   fail: "quick panel not shown after the menu item (\(state))") { o in
                 if app.plus.isShown { app.plus.performClose(nil) }
                 done(o)
             }
@@ -450,7 +459,9 @@ extension SelfTest {
     /// Loads a small page whose title identifies it, so a check can wait for it by title.
     private static func pmLoad(_ t: Tab, title: String, body: String) {
         let html = "<!doctype html><html><head><meta charset=utf-8><title>\(title)</title></head><body>\(body)</body></html>"
-        t.web.loadHTMLString(html, baseURL: URL(string: "https://pm-selftest.test/\(title)"))
+        // A data: URL is a real navigation, so Back, Forward and Reload have history to act on (loadHTMLString adds none).
+        let enc = html.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        if let u = URL(string: "data:text/html;charset=utf-8," + enc) { t.web.load(URLRequest(url: u)) }
     }
 
     /// Loads page a, then page b, into the tab, waiting for each title. Calls back with nil, or with the reason it failed.
