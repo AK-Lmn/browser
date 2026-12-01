@@ -153,6 +153,64 @@ final class PinGridView: NSView {
     }
 }
 
+// MARK: split "New Tab | New Agent" row: two equal halves, each with hover and press states
+final class SplitHalf: NSView {
+    var onClick: () -> Void
+    var menuProvider: (() -> NSMenu?)?
+    var hover = false { didSet { needsDisplay = true } }
+    var pressed = false { didSet { needsDisplay = true } }
+    private var hold: Timer?
+    private var held = false
+    init(symbol: String, title: String, tip: String, iconFirst: Bool, onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        toolTip = tip
+        let g = RowCell.symbol(symbol, 15, .light, .tertiaryLabelColor)
+        let l = NSTextField(labelWithString: title); l.font = .systemFont(ofSize: 13); l.textColor = .secondaryLabelColor
+        l.lineBreakMode = .byTruncatingTail; l.translatesAutoresizingMaskIntoConstraints = false
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addSubview(g); addSubview(l)
+        NSLayoutConstraint.activate([
+            g.leadingAnchor.constraint(equalTo: leadingAnchor, constant: iconFirst ? 12 : 8), g.centerYAnchor.constraint(equalTo: centerYAnchor), g.widthAnchor.constraint(equalToConstant: 16),
+            l.leadingAnchor.constraint(equalTo: g.trailingAnchor, constant: 8), l.centerYAnchor.constraint(equalTo: centerYAnchor),
+            l.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+        ])
+        setAccessibilityRole(.button); setAccessibilityLabel(title); setAccessibilityHelp(tip)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with e: NSEvent) { hover = true }
+    override func mouseExited(with e: NSEvent) { hover = false; pressed = false; hold?.invalidate() }
+    override func mouseDown(with e: NSEvent) {
+        pressed = true; held = false
+        if menuProvider != nil {   // long press opens the same menu as right-click
+            hold = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                guard let self = self, self.pressed, let m = self.menuProvider?() else { return }
+                self.held = true; self.pressed = false
+                NSMenu.popUpContextMenu(m, with: e, for: self)
+            }
+        }
+    }
+    override func mouseUp(with e: NSEvent) {
+        hold?.invalidate()
+        let inside = bounds.contains(convert(e.locationInWindow, from: nil))
+        let was = pressed; pressed = false
+        if was && inside && !held { onClick() }
+    }
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
+    override func accessibilityPerformPress() -> Bool { onClick(); return true }
+    override func draw(_ r: NSRect) {
+        guard hover || pressed else { return }
+        NSColor.labelColor.withAlphaComponent(pressed ? 0.12 : 0.06).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 0), xRadius: SB.rowRadius, yRadius: SB.rowRadius).fill()
+    }
+}
+
 // MARK: list rows
 final class TabButton: NSButton { var tabID: UUID? }
 
@@ -205,14 +263,23 @@ final class RowCell: NSView {
         switch row {
         case .newTab:
             divider = true
-            let p = RowCell.symbol("plus", 15, .light, .tertiaryLabelColor)
-            let l = label(L("row.new_tab"), .regular, .secondaryLabelColor)
-            addSubview(p); addSubview(l)
+            let half = SplitHalf(symbol: "plus", title: L("row.new_tab"), tip: L("tip.new_tab"), iconFirst: false) { [weak app] in app?.newTab() }
+            let agent = SplitHalf(symbol: "sparkles", title: L("row.new_agent"), tip: L("tip.new_agent"), iconFirst: true) { [weak app] in app?.newAgent() }
+            agent.menuProvider = { [weak app] in app?.agentMenu() }
+            let line = NSView(); line.wantsLayer = true; line.translatesAutoresizingMaskIntoConstraints = false
+            line.layer?.backgroundColor = NSColor.separatorColor.cgColor
+            addSubview(half); addSubview(agent); addSubview(line)
+            let top = bottomAnchor
             NSLayoutConstraint.activate([
-                p.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), p.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2), p.widthAnchor.constraint(equalToConstant: 16),
-                l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 40), l.centerYAnchor.constraint(equalTo: mid, constant: -SB.rowH / 2),
+                half.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), half.trailingAnchor.constraint(equalTo: centerXAnchor),
+                agent.leadingAnchor.constraint(equalTo: centerXAnchor), agent.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                half.heightAnchor.constraint(equalToConstant: SB.rowH - 4), agent.heightAnchor.constraint(equalToConstant: SB.rowH - 4),
+                half.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2), agent.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2),
+                line.centerXAnchor.constraint(equalTo: centerXAnchor), line.widthAnchor.constraint(equalToConstant: 1),
+                line.heightAnchor.constraint(equalToConstant: 16), line.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2),
             ])
-            setAccessibilityLabel(L("row.new_tab"))
+            setAccessibilityRole(.group)
+            return
         case .folder(let f):
             let g = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
             g.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor)

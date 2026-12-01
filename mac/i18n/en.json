@@ -538,5 +538,21 @@
  "upd.update": "Update",
  "upd.update_available": "Update available",
  "url.placeholder": "Search or enter URL",
- "win.error": "error"
+ "win.error": "error",
+ "row.new_agent": "New Agent",
+ "tip.new_tab": "New tab",
+ "tip.new_agent": "Start an agent in the terminal. Right-click to change harness or model.",
+ "agent.title": "New agent",
+ "agent.choose_harness": "Choose a harness",
+ "agent.choose_model": "Choose a model for {name}",
+ "agent.step": "Step {n} of 2",
+ "agent.default": "Default",
+ "agent.current": "Current harness",
+ "agent.back": "Back",
+ "agent.install_hint": "Not installed. Install: {cmd}",
+ "agent.not_installed": "{name} is not installed",
+ "agent.change": "Change harness and model…",
+ "menu.agent_settings": "Agent settings…",
+ "cmd.agent": "New agent",
+ "cmd.agent_sub": "Start a coding agent in the terminal"
 }

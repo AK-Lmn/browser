@@ -557,6 +557,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             out.append(PaletteItem(id: id, kind: .command, title: title, subtitle: sub, symbol: sym, shortcut: key, keywords: kw + (en.map { [$0] } ?? []), run: f))
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
+        cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "gemini", "ai"]) { [weak self] in self?.newAgent() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
         cmd("engine", L("cmd.engine", ["mode": L(bunMode ? "eng.parallel" : "eng.webkit")]), "bolt", "⌘E", L("cmd.engine_sub"), ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
@@ -630,6 +631,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.files"), #selector(revealFiles), "f", [.command, .shift])
         item(tlm, L("menu.terminal"), #selector(toggleTerminal), "j")
         item(tlm, L("menu.chat"), #selector(toggleChat), ";")
+        item(tlm, L("menu.agent_settings"), #selector(showAgentSettings), "")
         item(tlm, L("menu.device"), #selector(toggleDevice), "m", [.command, .option])
         item(tlm, L("menu.rotate"), #selector(rotateDevice), "r", [.command, .option])
         item(tlm, L("menu.prev_device"), #selector(prevPreset), "[", [.command, .option])
