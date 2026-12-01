@@ -697,5 +697,11 @@ enum SelfTest {
                    fail: "layout is \(app.curLayout.key), stored \(UserDefaults.standard.string(forKey: App.layoutKey) ?? "nil")", done)
             }
         }
+        seedPress_menus(app)
+        seedPress_plus(app)
+        seedPress_sidebar(app)
+        seedPress_status(app)
+        seedPress_toolbar(app)
+        seedPress_tools(app)
     }
 }
