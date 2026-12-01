@@ -362,11 +362,11 @@ extension App {
         (bar.cell as? NSTextFieldCell)?.placeholderString = L("url.placeholder")
         palette.relocalize()
         refreshChrome()
-        for p in [portsPop, connectionsPop, resourcesPop, updatesPop] as [NSPopover] where p.isShown { p.performClose(nil) }
+        for p in [portsPop, connectionsPop, resourcesPop, updatesPop, remotePop] as [NSPopover] where p.isShown { p.performClose(nil) }
         if plus.isShown { plus.performClose(nil) }
         if toolsPop.isShown { toolsPop.performClose(nil) }
         portsPop = PortsPopover(app: self); connectionsPop = ConnectionsPopover(app: self)
-        resourcesPop = ResourcesPopover(app: self); updatesPop = UpdatesPopover(app: self)
+        resourcesPop = ResourcesPopover(app: self); updatesPop = UpdatesPopover(app: self); remotePop = RemotePopover(app: self)
         plus = PlusPopover(app: self)
         toolsPop = ToolsPopover(app: self)
         spaceBtn.title = curSpace.name

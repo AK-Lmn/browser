@@ -113,6 +113,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var connectionsPop = ConnectionsPopover(app: self)
     lazy var resourcesPop = ResourcesPopover(app: self)
     lazy var updatesPop = UpdatesPopover(app: self)
+    lazy var remotePop = RemotePopover(app: self)
     let scanner = PortScanner(), sampler = ProcSampler(), updater = UpdateChecker()
     var connSnap = ConnSnapshot()
     var portsOurs: Int?, portsOther: Int?
@@ -296,6 +297,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             case "resources": c.onClick = { [weak self] in self?.toggleResources() }
             case "terminal": c.onClick = { [weak self] in self?.toggleTerminal() }
             case "ports": c.onClick = { [weak self] in self?.togglePorts() }
+            case "remote": c.onClick = { [weak self] in self?.toggleRemote() }
             default: c.onClick = { [weak self] in self?.toggleConnections() }
             }
         }

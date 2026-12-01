@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-// Status-bar cluster: six icon chips and their popovers (Ports, Connections, Resources, Updates).
+// Status-bar cluster: seven icon chips and their popovers (Ports, Remote, Connections, Resources, Updates).
 // Popovers measure only while open; closed, nothing polls. All data is local except the button-only update check.
 
 // MARK: shared bits
@@ -448,8 +448,26 @@ final class UpdatesPopover: StatusPopover {
         let v = app.updateVersions
         for (name, cur) in [("Bun", v.bun), ("Browser", v.app)] { addRow(row(name, cur), to: rows) }
     }
+    /// Stacked card for a found update: title, what is new, then Release notes link and Update button.
+    private func card(_ name: String, _ cur: String, _ i: UpdateInfo) -> NSView {
+        let c = Surface(); c.radius = 10; c.stroke = Theme.cardBorder
+        let t = label(L("upd.card_title"), size: 15, weight: .semibold)
+        let d = label("\(name) \(cur) → " + (name == "Bun" ? (i.latest ?? "") : (i.latest ?? L("upd.update_available"))), size: 12, color: Theme.text2)
+        var acts: [NSView] = []
+        if let u = i.notes { acts.append(textBtn(L("upd.notes"), color: Theme.text2) { NSWorkspace.shared.open(u) }) }
+        acts.append(NSView())
+        acts.append(textBtn(L("upd.update"), weight: .semibold) { [weak self] in self?.typeUpgrade(name) })
+        let ar = NSStackView(views: acts); ar.orientation = .horizontal; ar.spacing = 6; ar.alignment = .centerY
+        let st = NSStackView(views: [t, d, ar]); st.orientation = .vertical; st.spacing = 4; st.alignment = .leading; st.translatesAutoresizingMaskIntoConstraints = false
+        c.addSubview(st); ar.widthAnchor.constraint(equalTo: st.widthAnchor).isActive = true
+        NSLayoutConstraint.activate([st.topAnchor.constraint(equalTo: c.topAnchor, constant: 10), st.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -8),
+                                     st.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 12), st.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -12)])
+        c.setAccessibilityLabel(L("upd.card_title") + " " + name)
+        return c
+    }
     private func row(_ name: String, _ cur: String) -> NSView {
         let i = info(name)
+        if let i = i, i.available, !checking.contains(name) { return card(name, cur, i) }
         var detail = L("upd.not_checked")
         if checking.contains(name) { detail = L("upd.checking") }
         else if let i = i {
@@ -488,5 +506,50 @@ final class UpdatesPopover: StatusPopover {
         let b64 = Data(cmd.utf8).base64EncodedString()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak app] in app?.term.send(["t": "in", "d": b64]) }
         ToastCenter.show(ToastSpec(body: L("upd.typed"), id: "updates"))
+    }
+}
+
+
+// MARK: Remote hosts (from ~/.ssh/config, read only when the popover opens)
+
+/// Concrete `Host` aliases of an ssh config: no wildcards, no negations, only characters safe to type after `ssh `.
+func parseSSHHosts(_ text: String) -> [String] {
+    var out: [String] = []
+    for raw in text.split(whereSeparator: \.isNewline) {
+        let parts = raw.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
+        guard parts.count > 1, parts[0].lowercased() == "host" else { continue }
+        for h in parts.dropFirst() where !out.contains(h) && h.range(of: #"^[A-Za-z0-9][A-Za-z0-9._@-]*$"#, options: .regularExpression) != nil { out.append(h) }
+    }
+    return out
+}
+
+final class RemotePopover: StatusPopover {
+    private let rows = rowsStack()
+    init(app: App) { super.init(app: app, width: 340) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func build() { addFull(PopHeader(symbol: "network", title: L("chip.remote"))); addFull(rows) }
+    override func refresh() {
+        rows.arrangedSubviews.forEach { rows.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let text = (try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8)) ?? ""
+        let hosts = parseSSHHosts(text)
+        if hosts.isEmpty {
+            let l = label(L("remote.none"), size: 12, color: Theme.text3); l.maximumNumberOfLines = 3; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 300
+            let b = NSView(); b.translatesAutoresizingMaskIntoConstraints = false; b.addSubview(l); l.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 8), l.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -8),
+                                         l.topAnchor.constraint(equalTo: b.topAnchor, constant: 12), l.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -12)])
+            addRow(b, to: rows); return
+        }
+        for h in hosts.prefix(30) {
+            let r = makeRow(height: 44, dot: nil, title: label(h, size: 15, weight: .medium), sub: nil,
+                            trailing: [textBtn(L("remote.connect"), weight: .semibold) { [weak self] in self?.connect(h) }], leftPad: 12)
+            addRow(r, to: rows)
+        }
+    }
+    /// Opens the terminal pane and runs `ssh <host>`; the host passed the parser's character whitelist.
+    private func connect(_ host: String) {
+        performClose(nil)
+        if !app.visibleTerminal { app.setPane(.terminal, on: true) } else if !app.term.shown { app.term.show() }
+        let b64 = Data("ssh \(host)\n".utf8).base64EncodedString()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak app] in app?.term.send(["t": "in", "d": b64]) }
     }
 }

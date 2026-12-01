@@ -169,7 +169,7 @@ final class KeepAwake {
 
 struct UpdateInfo {
     let name: String; var current: String
-    var latest: String?; var behind: Int?; var checkedAt: Date?; var error: String?
+    var latest: String?; var behind: Int?; var checkedAt: Date?; var error: String?; var notes: URL?
     var available: Bool { (behind ?? 0) > 0 || (latest != nil && latest != current) }
 }
 
@@ -199,9 +199,17 @@ final class UpdateChecker {
             else if let h = resp as? HTTPURLResponse, h.statusCode != 200 { info.error = h.statusCode == 403 ? L("upd.rate_limit") : L("upd.github_status", ["code": h.statusCode]) }
             else if let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let tag = o["tag_name"] as? String {
                 info.latest = tag.replacingOccurrences(of: "bun-v", with: "")
+                info.notes = (o["html_url"] as? String).flatMap { URL(string: $0) }
             } else { info.error = L("upd.unexpected") }
             DispatchQueue.main.async { done(info) }
         }.resume()
+    }
+    /// GitHub releases page of origin, or nil when origin is not on github.com. Never invents a URL.
+    static func releasesURL(root: String) -> URL? {
+        let o = runTool("/usr/bin/git", ["-C", root, "remote", "get-url", "origin"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let r = o.range(of: #"github\.com[:/]([^/\s]+/[^/\s]+?)(\.git)?$"#, options: .regularExpression) else { return nil }
+        let path = o[r].dropFirst("github.com/".count).replacingOccurrences(of: ".git", with: "")
+        return URL(string: "https://github.com/\(path)/releases")
     }
     func checkApp(current: String, done: @escaping (UpdateInfo) -> Void) {
         var info = UpdateInfo(name: "Browser", current: current)
@@ -211,7 +219,7 @@ final class UpdateChecker {
                 let root = UpdateChecker.repoRoot.path
                 _ = runTool("/usr/bin/git", ["-C", root, "fetch", "--quiet"], timeout: 15)
                 let n = runTool("/usr/bin/git", ["-C", root, "rev-list", "--count", "HEAD..@{u}"]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if let k = Int(n) { info.behind = k; info.latest = k > 0 ? L("upd.commits", ["n": k]) : nil } else { info.error = L("upd.no_upstream") }
+                if let k = Int(n) { info.behind = k; info.latest = k > 0 ? L("upd.commits", ["n": k]) : nil; info.notes = UpdateChecker.releasesURL(root: root) } else { info.error = L("upd.no_upstream") }
             }
             info.checkedAt = Date()
             DispatchQueue.main.async { done(info) }
@@ -302,7 +310,7 @@ extension App {
     // MARK: chips (cheap in-process state only; no polling)
     func refreshChips() {
         let c = statusBar.chips
-        guard c.count == 6 else { return }
+        guard c.count == 7 else { return }
         let a = keepAwake
         let awakeText = a.isOn ? (a.remaining ?? L("awake.on")) : L("awake.off")
         c["keepAwake"]!.set(count: nil, text: awakeText,
@@ -325,6 +333,8 @@ extension App {
         c["ports"]!.set(count: o, text: nil,
                         tip: L("tip.ports_chip", ["n": o, "other": portsOther.map { L("tip.ports_other", ["n": $0]) } ?? ""]), active: portsPop.open, badge: false)
 
+        c["remote"]!.set(count: nil, text: nil, tip: L("tip.remote"), active: remotePop.open, badge: false)
+
         let ok = connOKCount
         let rows = connectionRows()
         let desc = rows.map { r -> String in
@@ -334,7 +344,7 @@ extension App {
             default: return L("conn.d_chat") } }.joined(separator: ", ")
         c["connections"]!.set(count: ok, text: nil, tip: L("tip.conn", ["desc": desc]), active: connectionsPop.open, badge: false)
     }
-    var statusChipList: [(String, StatusChip)] { ["keepAwake", "updates", "resources", "terminal", "ports", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
+    var statusChipList: [(String, StatusChip)] { ["keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
 
     func awakeTick() {
         awakeTimer?.invalidate(); awakeTimer = nil
@@ -346,6 +356,7 @@ extension App {
     @objc func togglePorts() { if let c = statusBar.chips["ports"] { portsPop.toggle(from: c) } }
     @objc func toggleConnections() { if let c = statusBar.chips["connections"] { connectionsPop.toggle(from: c) } }
     @objc func toggleResources() { if let c = statusBar.chips["resources"] { resourcesPop.toggle(from: c) } }
+    @objc func toggleRemote() { if let c = statusBar.chips["remote"] { remotePop.toggle(from: c) } }
     @objc func toggleUpdates() { if let c = statusBar.chips["updates"] { updatesPop.toggle(from: c) } }
     func keepAwakeMenu(from chip: StatusChip) {
         let m = NSMenu()
