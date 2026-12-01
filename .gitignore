@@ -1,2 +1,4 @@
 node_modules
 mac/build/
+.DS_Store
+engine/vendor/zdot/.zsh_history
