@@ -743,5 +743,6 @@ enum SelfTest {
         seedAlign_status(app)
         seedAlign_popovers(app)
         seedAlign_overlays(app)
+        seedAlign2_sidebar(app)
     }
 }
