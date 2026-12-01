@@ -60,16 +60,68 @@ final class Localizer {
                                          rtl: m["rtl"] as? Bool ?? false, tier: m["tier"] as? String ?? "machine", caps: m["caps"] as? Bool ?? true))
             }
         }
-        if let g = read("greetings.json")?["entries"] as? [[String: Any]] {
-            greetings = g.compactMap { e in
-                guard let c = e["code"] as? String, let gr = e["greeting"] as? String else { return nil }
-                return Greeting(code: c, name: e["name"] as? String ?? c, native: e["native"] as? String ?? c, greeting: gr, rtl: e["rtl"] as? Bool ?? false, latin: e["latin"] as? String)
-            }
-        }
+        loadGreetings()
+        loadCache()
         if let f = read("fallbacks.json") { fallbacks = f.compactMapValues { $0 as? String } }
         let env = ProcessInfo.processInfo.environment["BROWSER_LANG"]
         let stored = UserDefaults.standard.string(forKey: Localizer.defaultsKey)
         apply(requested: env ?? stored ?? "system", persist: false)
+    }
+
+    /// Every greetings*.json in the bundle (greetings.json first, then greetings-1 ... greetings-N), merged. One entry per language code, the first one wins.
+    private func loadGreetings() {
+        guard let d = dir, let files = try? FileManager.default.contentsOfDirectory(atPath: d.path) else { return }
+        let names = files.filter { $0.hasPrefix("greetings") && $0.hasSuffix(".json") }.sorted { a, b in
+            if a == "greetings.json" { return true }; if b == "greetings.json" { return false }; return a.localizedStandardCompare(b) == .orderedAscending }
+        var seen = Set<String>(); greetings = []
+        for f in names {
+            guard let data = try? Data(contentsOf: d.appendingPathComponent(f)), let o = try? JSONSerialization.jsonObject(with: data) else { continue }
+            let list = (o as? [[String: Any]]) ?? ((o as? [String: Any])?["entries"] as? [[String: Any]]) ?? []
+            for e in list {
+                guard let c = e["code"] as? String, let gr = e["greeting"] as? String, seen.insert(c.lowercased()).inserted else { continue }
+                greetings.append(Greeting(code: c, name: e["name"] as? String ?? c, native: e["native"] as? String ?? c, greeting: gr, rtl: e["rtl"] as? Bool ?? false, latin: e["latin"] as? String))
+            }
+        }
+    }
+
+    // MARK: on-device translations (written by the person's own Mac, after they said yes)
+
+    static var cacheDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser/i18n-cache")
+    }
+    private var cached = Set<String>()
+    /// A cached catalog never overrides a shipped one: it is only registered for codes without a bundled file.
+    func loadCache() {
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: Localizer.cacheDir.path) else { return }
+        for f in files.sorted() where f.hasSuffix(".json") {
+            guard let data = try? Data(contentsOf: Localizer.cacheDir.appendingPathComponent(f)),
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let m = o["_meta"] as? [String: Any], let c = m["code"] as? String,
+                  !catalogs.contains(where: { $0.code.lowercased() == c.lowercased() }) else { continue }
+            cached.insert(c)
+            catalogs.append(LangInfo(code: c, name: m["name"] as? String ?? c, native: m["native"] as? String ?? c, rtl: m["rtl"] as? Bool ?? false, tier: "on-device", caps: m["caps"] as? Bool ?? true))
+        }
+    }
+    private func readCatalog(_ code: String) -> [String: String]? {
+        if cached.contains(code) {
+            guard let data = try? Data(contentsOf: Localizer.cacheDir.appendingPathComponent(code + ".json")),
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return strings(o)
+        }
+        return read(code + ".json").map(strings)
+    }
+    var englishStrings: [String: String] { en }
+    /// Store a finished on-device translation and make it a catalog.
+    func installCache(code c: String, name: String, native: String, rtl: Bool, strings s: [String: String]) -> Bool {
+        var o: [String: Any] = s
+        o["_meta"] = ["code": c, "name": name, "native": native, "rtl": rtl, "tier": "on-device", "source": "apple-translation-on-device",
+                      "date": ISO8601DateFormatter().string(from: Date()), "os": ProcessInfo.processInfo.operatingSystemVersionString]
+        do {
+            try FileManager.default.createDirectory(at: Localizer.cacheDir, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]).write(to: Localizer.cacheDir.appendingPathComponent(c + ".json"))
+        } catch { return false }
+        catalogs.removeAll { $0.code.lowercased() == c.lowercased() }
+        cached.insert(c); loadCache()
+        return true
     }
 
     /// Nearest shipped catalog for a BCP-47 tag: exact, script-aware, curated fallback, bare language.
@@ -97,7 +149,7 @@ final class Localizer {
             for p in Locale.preferredLanguages { if let c = resolve(p) { chosen = c; break } }
         } else { chosen = resolve(r) }
         code = chosen ?? "en"
-        cur = code == "en" ? [:] : (read(code + ".json").map(strings) ?? [:])
+        cur = code == "en" ? [:] : (readCatalog(code) ?? [:])
         isRTL = info?.rtl ?? ["ar", "he", "fa", "ur", "yi", "ps", "sd", "ug", "ckb", "dv"].contains(String(r.prefix(while: { $0 != "-" })))
         if persist { UserDefaults.standard.set(r, forKey: Localizer.defaultsKey) }
     }

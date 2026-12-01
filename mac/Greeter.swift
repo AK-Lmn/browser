@@ -198,7 +198,7 @@ final class LanguagePicker: Surface, NSTextFieldDelegate {
     private func tick() {
         guard !paused, window?.isKeyWindow == true, window?.occlusionState.contains(.visible) == true else { return }
         if !search.stringValue.isEmpty { return }
-        if scroll.isMouseInside { return }
+        if scroll.isMouseInside || hello.isMouseInside || caption.isMouseInside { return }   // hovering the greeting or the grid pauses it
         advance(manual: false)
     }
     private func advance(manual: Bool) {
@@ -276,8 +276,29 @@ final class LanguagePicker: Surface, NSTextFieldDelegate {
         } else {
             ToastCenter.show(ToastSpec(body: L("lang.unavailable", ["requested": g.native]), id: "lang"))
         }
+        if own == nil { offerTranslation(g) }
         UserDefaults.standard.set(true, forKey: "greeter.seen")
         dismiss()
+    }
+
+    /// Only where macOS reports the pair as supported. Nothing leaves this Mac except the system's own language-pack download, after the person agrees.
+    private func offerTranslation(_ g: Greeting) {
+        guard let root = window?.contentView else { return }
+        OnDeviceTranslate.availability(g.code) { offer in
+            guard offer != .none else { return }
+            let body = L(offer == .download ? "lang.translate_offer_dl" : "lang.translate_offer", ["requested": g.native])
+            var spec = ToastSpec(body: body, id: "lang-translate")
+            spec.actionTitle = L("lang.translate_action"); spec.sticky = true
+            spec.action = {
+                ToastCenter.show(ToastSpec(body: L("lang.translating", ["requested": g.native]), id: "lang-translate"))
+                OnDeviceTranslate.run(code: g.code, g: g, in: root) { ok in
+                    if ok { Localizer.shared.choose(g.code); (NSApp.delegate as? App)?.applyDirection()
+                        ToastCenter.show(ToastSpec(title: L("lang.machine"), body: Localizer.shared.english("lang.machine") ?? "", id: "lang-translate"))
+                    } else { ToastCenter.show(ToastSpec(body: L("lang.translate_failed", ["requested": g.native]), id: "lang-translate")) }
+                }
+            }
+            ToastCenter.show(spec)
+        }
     }
 
     func dismiss(animated: Bool = true) {

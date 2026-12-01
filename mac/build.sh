@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build/browser.app/Contents/MacOS
-swiftc -O *.swift -o build/browser.app/Contents/MacOS/browser
+swiftc -O *.swift -Xlinker -weak_framework -Xlinker Translation -o build/browser.app/Contents/MacOS/browser
 # version keys for the Updates popover: version from package.json, build = git short sha
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' ../package.json | head -1); VER=${VER:-0.0.0}
 SHA=$(git -C .. rev-parse --short HEAD 2>/dev/null || echo local)

@@ -1,0 +1,639 @@
+[
+ {
+  "code": "en",
+  "name": "English",
+  "native": "English",
+  "greeting": "Hello",
+  "rtl": false
+ },
+ {
+  "code": "de",
+  "name": "German",
+  "native": "Deutsch",
+  "greeting": "Hallo",
+  "rtl": false
+ },
+ {
+  "code": "fr",
+  "name": "French",
+  "native": "Français",
+  "greeting": "Bonjour",
+  "rtl": false
+ },
+ {
+  "code": "es",
+  "name": "Spanish",
+  "native": "Español",
+  "greeting": "Hola",
+  "rtl": false
+ },
+ {
+  "code": "it",
+  "name": "Italian",
+  "native": "Italiano",
+  "greeting": "Ciao",
+  "rtl": false
+ },
+ {
+  "code": "pt",
+  "name": "Portuguese",
+  "native": "Português",
+  "greeting": "Olá",
+  "rtl": false
+ },
+ {
+  "code": "nl",
+  "name": "Dutch",
+  "native": "Nederlands",
+  "greeting": "Hallo",
+  "rtl": false
+ },
+ {
+  "code": "sv",
+  "name": "Swedish",
+  "native": "Svenska",
+  "greeting": "Hej",
+  "rtl": false
+ },
+ {
+  "code": "da",
+  "name": "Danish",
+  "native": "Dansk",
+  "greeting": "Hej",
+  "rtl": false
+ },
+ {
+  "code": "nb",
+  "name": "Norwegian Bokmål",
+  "native": "Norsk bokmål",
+  "greeting": "Hei",
+  "rtl": false
+ },
+ {
+  "code": "nn",
+  "name": "Norwegian Nynorsk",
+  "native": "Norsk nynorsk",
+  "greeting": "Hei",
+  "rtl": false
+ },
+ {
+  "code": "fi",
+  "name": "Finnish",
+  "native": "Suomi",
+  "greeting": "Hei",
+  "rtl": false
+ },
+ {
+  "code": "is",
+  "name": "Icelandic",
+  "native": "Íslenska",
+  "greeting": "Halló",
+  "rtl": false
+ },
+ {
+  "code": "ga",
+  "name": "Irish",
+  "native": "Gaeilge",
+  "greeting": "Dia duit",
+  "rtl": false
+ },
+ {
+  "code": "gd",
+  "name": "Scottish Gaelic",
+  "native": "Gàidhlig",
+  "greeting": "Halò",
+  "rtl": false
+ },
+ {
+  "code": "cy",
+  "name": "Welsh",
+  "native": "Cymraeg",
+  "greeting": "Helo",
+  "rtl": false
+ },
+ {
+  "code": "kw",
+  "name": "Cornish",
+  "native": "Kernewek",
+  "greeting": "Dydh da",
+  "rtl": false
+ },
+ {
+  "code": "br",
+  "name": "Breton",
+  "native": "Brezhoneg",
+  "greeting": "Demat",
+  "rtl": false
+ },
+ {
+  "code": "ca",
+  "name": "Catalan",
+  "native": "Català",
+  "greeting": "Hola",
+  "rtl": false
+ },
+ {
+  "code": "eu",
+  "name": "Basque",
+  "native": "Euskara",
+  "greeting": "Kaixo",
+  "rtl": false
+ },
+ {
+  "code": "gl",
+  "name": "Galician",
+  "native": "Galego",
+  "greeting": "Ola",
+  "rtl": false
+ },
+ {
+  "code": "oc",
+  "name": "Occitan",
+  "native": "Occitan",
+  "greeting": "Bonjorn",
+  "rtl": false
+ },
+ {
+  "code": "co",
+  "name": "Corsican",
+  "native": "Corsu",
+  "greeting": "Bonghjornu",
+  "rtl": false
+ },
+ {
+  "code": "sc",
+  "name": "Sardinian",
+  "native": "Sardu",
+  "greeting": "Ciao",
+  "rtl": false
+ },
+ {
+  "code": "lb",
+  "name": "Luxembourgish",
+  "native": "Lëtzebuergesch",
+  "greeting": "Moien",
+  "rtl": false
+ },
+ {
+  "code": "fy",
+  "name": "Western Frisian",
+  "native": "Frysk",
+  "greeting": "Hoi",
+  "rtl": false
+ },
+ {
+  "code": "pl",
+  "name": "Polish",
+  "native": "Polski",
+  "greeting": "Cześć",
+  "rtl": false
+ },
+ {
+  "code": "cs",
+  "name": "Czech",
+  "native": "Čeština",
+  "greeting": "Ahoj",
+  "rtl": false
+ },
+ {
+  "code": "sk",
+  "name": "Slovak",
+  "native": "Slovenčina",
+  "greeting": "Ahoj",
+  "rtl": false
+ },
+ {
+  "code": "sl",
+  "name": "Slovenian",
+  "native": "Slovenščina",
+  "greeting": "Živjo",
+  "rtl": false
+ },
+ {
+  "code": "hr",
+  "name": "Croatian",
+  "native": "Hrvatski",
+  "greeting": "Bok",
+  "rtl": false
+ },
+ {
+  "code": "sr",
+  "name": "Serbian",
+  "native": "Српски",
+  "greeting": "Здраво",
+  "rtl": false
+ },
+ {
+  "code": "bs",
+  "name": "Bosnian",
+  "native": "Bosanski",
+  "greeting": "Zdravo",
+  "rtl": false
+ },
+ {
+  "code": "mk",
+  "name": "Macedonian",
+  "native": "Македонски",
+  "greeting": "Здраво",
+  "rtl": false
+ },
+ {
+  "code": "bg",
+  "name": "Bulgarian",
+  "native": "Български",
+  "greeting": "Здравей",
+  "rtl": false
+ },
+ {
+  "code": "ru",
+  "name": "Russian",
+  "native": "Русский",
+  "greeting": "Привет",
+  "rtl": false
+ },
+ {
+  "code": "uk",
+  "name": "Ukrainian",
+  "native": "Українська",
+  "greeting": "Вітаю",
+  "rtl": false
+ },
+ {
+  "code": "be",
+  "name": "Belarusian",
+  "native": "Беларуская",
+  "greeting": "Прывітанне",
+  "rtl": false
+ },
+ {
+  "code": "lt",
+  "name": "Lithuanian",
+  "native": "Lietuvių",
+  "greeting": "Labas",
+  "rtl": false
+ },
+ {
+  "code": "lv",
+  "name": "Latvian",
+  "native": "Latviešu",
+  "greeting": "Sveiki",
+  "rtl": false
+ },
+ {
+  "code": "et",
+  "name": "Estonian",
+  "native": "Eesti",
+  "greeting": "Tere",
+  "rtl": false
+ },
+ {
+  "code": "hu",
+  "name": "Hungarian",
+  "native": "Magyar",
+  "greeting": "Szia",
+  "rtl": false
+ },
+ {
+  "code": "ro",
+  "name": "Romanian",
+  "native": "Română",
+  "greeting": "Salut",
+  "rtl": false
+ },
+ {
+  "code": "sq",
+  "name": "Albanian",
+  "native": "Shqip",
+  "greeting": "Përshëndetje",
+  "rtl": false
+ },
+ {
+  "code": "el",
+  "name": "Greek",
+  "native": "Ελληνικά",
+  "greeting": "Γεια σου",
+  "rtl": false
+ },
+ {
+  "code": "mt",
+  "name": "Maltese",
+  "native": "Malti",
+  "greeting": "Bonġu",
+  "rtl": false
+ },
+ {
+  "code": "fo",
+  "name": "Faroese",
+  "native": "Føroyskt",
+  "greeting": "Halló",
+  "rtl": false
+ },
+ {
+  "code": "se",
+  "name": "Northern Sami",
+  "native": "Davvisámegiella",
+  "greeting": "Bures",
+  "rtl": false
+ },
+ {
+  "code": "hsb",
+  "name": "Upper Sorbian",
+  "native": "Hornjoserbšćina",
+  "greeting": "Dobry dźeń",
+  "rtl": false
+ },
+ {
+  "code": "dsb",
+  "name": "Lower Sorbian",
+  "native": "Dolnoserbšćina",
+  "greeting": "Dobry źeń",
+  "rtl": false
+ },
+ {
+  "code": "rm",
+  "name": "Romansh",
+  "native": "Rumantsch",
+  "greeting": "Bun di",
+  "rtl": false
+ },
+ {
+  "code": "fur",
+  "name": "Friulian",
+  "native": "Furlan",
+  "greeting": "Mandi",
+  "rtl": false
+ },
+ {
+  "code": "nds",
+  "name": "Low German",
+  "native": "Plattdüütsch",
+  "greeting": "Moin",
+  "rtl": false
+ },
+ {
+  "code": "gsw",
+  "name": "Swiss German",
+  "native": "Schwiizertüütsch",
+  "greeting": "Grüezi",
+  "rtl": false
+ },
+ {
+  "code": "la",
+  "name": "Latin",
+  "native": "Latina",
+  "greeting": "Salve",
+  "rtl": false
+ },
+ {
+  "code": "eo",
+  "name": "Esperanto",
+  "native": "Esperanto",
+  "greeting": "Saluton",
+  "rtl": false
+ },
+ {
+  "code": "ast",
+  "name": "Asturian",
+  "native": "Asturianu",
+  "greeting": "Hola",
+  "rtl": false
+ },
+ {
+  "code": "an",
+  "name": "Aragonese",
+  "native": "Aragonés",
+  "greeting": "Hola",
+  "rtl": false
+ },
+ {
+  "code": "vec",
+  "name": "Venetian",
+  "native": "Vèneto",
+  "greeting": "Ciao",
+  "rtl": false
+ },
+ {
+  "code": "li",
+  "name": "Limburgish",
+  "native": "Limburgs",
+  "greeting": "Hallo",
+  "rtl": false
+ },
+ {
+  "code": "bar",
+  "name": "Bavarian",
+  "native": "Boarisch",
+  "greeting": "Servus",
+  "rtl": false
+ },
+ {
+  "code": "ia",
+  "name": "Interlingua",
+  "native": "Interlingua",
+  "greeting": "Salute",
+  "rtl": false
+ },
+ {
+  "code": "io",
+  "name": "Ido",
+  "native": "Ido",
+  "greeting": "Saluto",
+  "rtl": false
+ },
+ {
+  "code": "qu",
+  "name": "Quechua",
+  "native": "Runasimi",
+  "greeting": "Napaykullayki",
+  "rtl": false
+ },
+ {
+  "code": "gn",
+  "name": "Guarani",
+  "native": "Avañe'ẽ",
+  "greeting": "Mba'éichapa",
+  "rtl": false
+ },
+ {
+  "code": "ay",
+  "name": "Aymara",
+  "native": "Aymar aru",
+  "greeting": "Kamisaki",
+  "rtl": false
+ },
+ {
+  "code": "nah",
+  "name": "Nahuatl",
+  "native": "Nāhuatl",
+  "greeting": "Niltze",
+  "rtl": false
+ },
+ {
+  "code": "yua",
+  "name": "Yucatec Maya",
+  "native": "Maaya t'aan",
+  "greeting": "Bix a beel",
+  "rtl": false
+ },
+ {
+  "code": "nv",
+  "name": "Navajo",
+  "native": "Diné bizaad",
+  "greeting": "Yá'át'ééh",
+  "rtl": false
+ },
+ {
+  "code": "chr",
+  "name": "Cherokee",
+  "native": "ᏣᎳᎩ",
+  "greeting": "ᎣᏏᏲ",
+  "rtl": false
+ },
+ {
+  "code": "iu",
+  "name": "Inuktitut",
+  "native": "ᐃᓄᒃᑎᑐᑦ",
+  "greeting": "ᐊᐃ",
+  "rtl": false
+ },
+ {
+  "code": "kl",
+  "name": "Kalaallisut",
+  "native": "Kalaallisut",
+  "greeting": "Aluu",
+  "rtl": false
+ },
+ {
+  "code": "oj",
+  "name": "Ojibwe",
+  "native": "Anishinaabemowin",
+  "greeting": "Aaniin",
+  "rtl": false
+ },
+ {
+  "code": "cr",
+  "name": "Plains Cree",
+  "native": "ᓀᐦᐃᔭᐍᐏᐣ",
+  "greeting": "ᑕᓂᓯ",
+  "rtl": false
+ },
+ {
+  "code": "lkt",
+  "name": "Lakota",
+  "native": "Lakȟótiyapi",
+  "greeting": "Háu",
+  "rtl": false
+ },
+ {
+  "code": "ht",
+  "name": "Haitian Creole",
+  "native": "Kreyòl ayisyen",
+  "greeting": "Bonjou",
+  "rtl": false
+ },
+ {
+  "code": "srn",
+  "name": "Sranan Tongo",
+  "native": "Sranantongo",
+  "greeting": "Fa waka",
+  "rtl": false
+ },
+ {
+  "code": "pap",
+  "name": "Papiamento",
+  "native": "Papiamentu",
+  "greeting": "Bon dia",
+  "rtl": false
+ },
+ {
+  "code": "haw",
+  "name": "Hawaiian",
+  "native": "ʻŌlelo Hawaiʻi",
+  "greeting": "Aloha",
+  "rtl": false
+ },
+ {
+  "code": "mi",
+  "name": "Māori",
+  "native": "Te Reo Māori",
+  "greeting": "Kia ora",
+  "rtl": false
+ },
+ {
+  "code": "sm",
+  "name": "Samoan",
+  "native": "Gagana Samoa",
+  "greeting": "Talofa",
+  "rtl": false
+ },
+ {
+  "code": "to",
+  "name": "Tongan",
+  "native": "Lea faka-Tonga",
+  "greeting": "Mālō e lelei",
+  "rtl": false
+ },
+ {
+  "code": "fj",
+  "name": "Fijian",
+  "native": "Vosa Vakaviti",
+  "greeting": "Bula",
+  "rtl": false
+ },
+ {
+  "code": "ty",
+  "name": "Tahitian",
+  "native": "Reo Tahiti",
+  "greeting": "Ia ora na",
+  "rtl": false
+ },
+ {
+  "code": "mh",
+  "name": "Marshallese",
+  "native": "Kajin M̧ajeļ",
+  "greeting": "Yokwe",
+  "rtl": false
+ },
+ {
+  "code": "ch",
+  "name": "Chamorro",
+  "native": "Chamoru",
+  "greeting": "Håfa adai",
+  "rtl": false
+ },
+ {
+  "code": "rar",
+  "name": "Cook Islands Māori",
+  "native": "Māori Kūki ʻĀirani",
+  "greeting": "Kia orāna",
+  "rtl": false
+ },
+ {
+  "code": "tvl",
+  "name": "Tuvaluan",
+  "native": "Te Ggana Tuvalu",
+  "greeting": "Talofa",
+  "rtl": false
+ },
+ {
+  "code": "gil",
+  "name": "Gilbertese",
+  "native": "Taetae ni Kiribati",
+  "greeting": "Mauri",
+  "rtl": false
+ },
+ {
+  "code": "tpi",
+  "name": "Tok Pisin",
+  "native": "Tok Pisin",
+  "greeting": "Halo",
+  "rtl": false
+ },
+ {
+  "code": "bi",
+  "name": "Bislama",
+  "native": "Bislama",
+  "greeting": "Halo",
+  "rtl": false
+ }
+]
