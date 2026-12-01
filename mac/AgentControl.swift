@@ -210,7 +210,7 @@ final class AgentControl {
         let op = o["op"] as? String ?? ""
         if ["tabs", "open", "open_tab"].contains(op) { return performCore(o, done) }
         let key: String
-        if ["app_state", "list_controls", "press_control", "menu", "select_pins", "click_pin", "click_row"].contains(op) { key = "app" }
+        if ["app_state", "list_controls", "press_control", "menu", "select_pins", "click_pin", "click_row", "context_menu"].contains(op) { key = "app" }
         else {
             let (t, err) = resolveTab(app, o["tab"] as? String)
             guard let tab = t else { return done(fail(err ?? "no tab")) }

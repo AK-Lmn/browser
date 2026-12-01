@@ -143,6 +143,7 @@ final class PinTile: NSView {
     var hover = false { didSet { needsDisplay = true } }
     var pressed = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
+    var selectionMenu: (() -> NSMenu?)?   // asked at right-click time: the selection can change after the tile was built
     var onModClick: ((NSEvent.ModifierFlags) -> Void)?   // shift or cmd held: select instead of open
     init(tab: Tab, selected: Bool) {
         tabID = tab.id; favicon = tab.favicon; self.selected = selected
@@ -157,6 +158,7 @@ final class PinTile: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
+    override func menu(for event: NSEvent) -> NSMenu? { selectionMenu?() ?? super.menu(for: event) }
     override func mouseEntered(with e: NSEvent) { hover = true }
     override func mouseExited(with e: NSEvent) { hover = false; pressed = false }
     override func accessibilityPerformPress() -> Bool { onClick?(); return true }   // VoiceOver and keyboard press
@@ -214,11 +216,14 @@ final class PinGridView: NSView {
             tile.onClick = { [weak self] in self?.clearSelection(); onClick(t) }
             tile.onModClick = { [weak self] mods in self?.select(t.id, mods) }
             tile.menu = menu(t)
+            tile.selectionMenu = { [weak self] in
+                guard let self = self, let sm = selectionMenu, self.marked.count > 1, self.marked.contains(t.id) else { return nil }
+                return sm(self.marked)
+            }
             let col = CGFloat(i % SB.gridCols), row = CGFloat(i / SB.gridCols)
             tile.frame = NSRect(x: SB.gutter + col * (w + SB.gridGap), y: row * (SB.tileH + SB.gridGap), width: w, height: SB.tileH)
             addSubview(tile)
         }
-        if marked.count > 1, let sm = selectionMenu { for case let tile as PinTile in subviews where tile.marked { tile.menu = sm(marked) } }
     }
     private var tiles: [PinTile] { subviews.compactMap { $0 as? PinTile } }
     private func paint() { for t in tiles { t.marked = marked.contains(t.tabID) } }

@@ -55,6 +55,7 @@ extension AgentControl {
         case "list_controls": listControls(app, done); return true
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
+        case "context_menu": contextMenu(o, app, done); return true
         case "click_row": clickRow(o, app, done); return true
         case "click_pin": clickPin(o, app, done); return true
         case "select_pins": selectPins(o, app, done); return true
@@ -135,15 +136,16 @@ extension AgentControl {
     /// Pinned-grid multi-select, same code path as the mouse: cmd-click `from`, then shift-click `to` for the range (or cmd-click `toggle` indexes);
     /// `delete` closes the selection like the Delete key, `clear` drops it. Indexes are 0-based positions in the pinned grid.
     static func selectPins(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
-        if let n = o["pin"] as? Int { for t in app.visible.filter({ !$0.pinned }).prefix(n) { app.pin(t) } }   // test setup: pin the first n open tabs
+        if let n = o["pin"] { guard let k = n as? Int, (0...200).contains(k) else { return done(fail("pin must be an integer 0-200")) }; for t in app.visible.filter({ !$0.pinned }).prefix(k) { app.pin(t) } }   // test setup: pin the first n open tabs
         let pins = app.visible.filter { $0.pinned }
         func id(_ k: String) -> UUID? { (o[k] as? Int).flatMap { pins.indices.contains($0) ? pins[$0].id : nil } }
-        if o["clear"] as? Bool == true { app.grid.clearSelection() }
+        if o["clear"] as? Bool == true { app.grid.clearSelection(); app.markedRows = []; app.rowAnchor = nil; app.paintRows() }
         if let f = o["from"] {
             guard let a = id("from") else { return done(fail("from \(f) is not a pinned tile; there are \(pins.count)")) }
             app.grid.clearSelection(); app.grid.select(a, .command)
             if o["to"] != nil { guard let b = id("to") else { return done(fail("to is not a pinned tile; there are \(pins.count)")) }; app.grid.select(b, .shift) }
         }
+        if let t = o["toggle"], !(t is [Int]) { return done(fail("toggle must be an array of integers")) }
         for i in (o["toggle"] as? [Int]) ?? [] where pins.indices.contains(i) { app.grid.select(pins[i].id, .command) }
         let marked = pins.indices.filter { app.grid.marked.contains(pins[$0].id) }
         if o["delete"] as? Bool == true {
@@ -194,6 +196,31 @@ extension AgentControl {
         guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
         NSApp.postEvent(d, atStart: false); NSApp.postEvent(u, atStart: false)   // queued, not sent: NSTableView.mouseDown tracks the mouse and waits for the up event in the queue
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { report() }
+    }
+
+    /// Right-click on pinned tile (`kind:"pin"`) or tab row (`kind:"row"`) `index`: asks the view under the pointer for its context menu, like AppKit does,
+    /// and returns the item titles. `press` runs the item with that title.
+    static func contextMenu(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window, let i = o["index"] as? Int else { return done(fail("index is required")) }
+        var view: NSView?, p = NSPoint.zero
+        if o["kind"] as? String == "row" {
+            let rs: [Int] = app.rows.enumerated().compactMap { if case .tab = $0.element { return $0.offset }; return nil }
+            guard rs.indices.contains(i) else { return done(fail("index is not a tab row; there are \(rs.count)")) }
+            let r = app.table.rect(ofRow: rs[i]); app.table.scrollRowToVisible(rs[i])
+            p = app.table.convert(NSPoint(x: r.midX, y: r.midY), to: nil)
+        } else {
+            let pins = app.visible.filter { $0.pinned }
+            guard pins.indices.contains(i), let t = app.grid.subviews.compactMap({ $0 as? PinTile }).first(where: { $0.tabID == pins[i].id }) else { return done(fail("index is not a pinned tile")) }
+            p = t.convert(NSPoint(x: t.bounds.midX, y: t.bounds.midY), to: nil)
+        }
+        view = w.contentView?.hitTest(w.contentView!.convert(p, from: nil))
+        guard let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return done(fail("no event")) }
+        var v = view, menu: NSMenu?
+        while let x = v, menu == nil { menu = x.menu(for: ev); v = x.superview }   // AppKit walks up the view chain for a menu
+        guard let m = menu else { return done(["ok": true, "menu": [String](), "hit": view.map { String(describing: type(of: $0)) } ?? "nil"]) }
+        let titles = m.items.filter { !$0.isSeparatorItem }.map { $0.title }
+        if let press = o["press"] as? String, let it = m.items.first(where: { $0.title == press }), let a = it.action { _ = NSApp.sendAction(a, to: it.target, from: it) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "menu": titles, "hit": view.map { String(describing: type(of: $0)) } ?? "nil", "tabs": app.tabs.count]) }
     }
 
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
