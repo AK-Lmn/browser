@@ -13,6 +13,12 @@ func engineDir() -> URL {
 }
 
 final class TermWebView: WKWebView {
+    weak var pane: TerminalPane?
+    // Edit > Paste sends the clipboard to the shell directly, as keystrokes, rather than relying on the page's paste path.
+    @objc func paste(_ sender: Any?) {
+        guard let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
+        pane?.sendText(s)
+    }
     // xterm keeps its selection internally, so route Edit > Copy through the page.
     @objc func copy(_ sender: Any?) {
         evaluateJavaScript("window.__term && window.__term.sel()") { r, _ in
@@ -40,6 +46,12 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     var pageReady = false
     var pending = Data()
     let pageURL: URL
+    /// Shown in place of the shell when Bun is missing or the shell cannot start. Selectable, so the install command can be copied.
+    let problem = NSTextField(wrappingLabelWithString: "")
+    static let bunInstall = "curl -fsSL https://bun.sh/install | bash"
+    /// Test seams: `testNoBun` makes Bun look missing; `sentHook` receives each message instead of the shell.
+    static var testNoBun = false
+    static var sentHook: (([String: Any]) -> Void)?
 
     init(app: App) {
         self.app = app
@@ -59,6 +71,16 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         web.setValue(false, forKey: "drawsBackground")
+        web.pane = self
+        problem.translatesAutoresizingMaskIntoConstraints = false
+        problem.isSelectable = true; problem.isHidden = true
+        problem.font = .monospacedSystemFont(ofSize: 12, weight: .regular); problem.textColor = NSColor(white: 0.85, alpha: 1)
+        card.addSubview(problem)
+        NSLayoutConstraint.activate([
+            problem.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            problem.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            problem.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+        ])
         card.fill = NSColor(srgbRed: 0x14/255.0, green: 0x14/255.0, blue: 0x14/255.0, alpha: 1)
         card.stroke = Theme.hairline; card.radius = 10; card.clips = true
         addSubview(card); card.addSubview(web)
@@ -145,8 +167,12 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     override func mouseUp(with e: NSEvent) { UserDefaults.standard.set(Double(paneH), forKey: "termHeight"); UserDefaults.standard.set(Double(paneW), forKey: "termWidth") }
 
     // MARK: engine/term.ts process
-    func launch() {
-        let bun = NSHomeDirectory() + "/.bun/bin/bun"
+    /// Starts engine/term.ts under Bun. Returns false, with the reason shown in the pane, when Bun is missing or will not start.
+    @discardableResult
+    func launch() -> Bool {
+        guard let bun = TerminalPane.bunPath() else {
+            showProblem(L("term.no_bun", ["cmd": TerminalPane.bunInstall])); return false
+        }
         let script = engineDir().appendingPathComponent("term.ts").path
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
@@ -167,10 +193,25 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
             let msg = (try? String(data: JSONSerialization.data(withJSONObject: [L("term.stopped")]), encoding: .utf8)).flatMap { $0 }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
             self?.web.evaluateJavaScript("window.__term && window.__term.exit(\(msg))")
         } }
-        do { try p.run(); proc = p } catch { return }
+        do { try p.run(); proc = p } catch {
+            outP.fileHandleForReading.readabilityHandler = nil
+            showProblem(L("term.failed", ["error": error.localizedDescription])); return false
+        }
+        showShell()
         pageReady = false
         web.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
+        return true
     }
+
+    /// Bun runs the shell. Looked for where the agent launcher looks (PATH and the usual install folders). nil when there is none.
+    static func bunPath() -> String? {
+        if testNoBun { return nil }
+        return Harness.searchDirs.map { $0 + "/bun" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    func showProblem(_ text: String) { problem.stringValue = text; problem.isHidden = false; web.isHidden = true }
+    func showShell() { problem.isHidden = true; web.isHidden = false }
+    /// Types text into the shell, as the page does for keystrokes (base64 on the wire).
+    func sendText(_ s: String) { send(["t": "in", "d": Data(s.utf8).base64EncodedString()]) }
     func consume(_ d: Data) {
         pending.append(d)
         while let i = pending.firstIndex(of: 10) {
@@ -185,6 +226,7 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         }
     }
     func send(_ o: [String: Any]) {
+        if let hook = TerminalPane.sentHook { hook(o); return }
         guard let h = stdin, var d = try? JSONSerialization.data(withJSONObject: o) else { return }
         d.append(10); try? h.write(contentsOf: d)
     }

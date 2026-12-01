@@ -58,6 +58,13 @@ extension App {
         AgentChooser.show(in: root) { [weak self] h, m in self?.runAgent(h, model: m) }
     }
     func runAgent(_ h: Harness, model: String) {
+        // no Bun, no shell: show the pane with the reason rather than type the command into nothing
+        guard TerminalPane.bunPath() != nil else {
+            if !visibleTerminal { setPane(.terminal, on: true) }
+            term.setVisible(true)
+            ToastCenter.show(ToastSpec(body: L("term.no_bun_toast"), id: "term"))
+            return
+        }
         let fresh = term.proc == nil
         if !visibleTerminal { setPane(.terminal, on: true) }
         term.setVisible(true)
@@ -127,6 +134,12 @@ final class AgentChooser: Surface {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A harness that is not installed copies its install command: the row is dimmed, but clicking it does something.
+    static func copyInstallHint(_ h: Harness) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(h.installHint, forType: .string)
+        ToastCenter.show(ToastSpec(body: L("agent.hint_copied", ["cmd": h.installHint]), id: "agent-hint"))
+    }
+
     private func clear() { stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() } }
     private func add(_ r: NSView) { stack.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
 
@@ -137,8 +150,10 @@ final class AgentChooser: Surface {
         for h in Harness.all {
             let ok = h.installed
             let subtitle = ok ? (h.id == cur ? L("agent.current") : h.bin) : L("agent.install_hint", ["cmd": h.installHint])
-            let r = ListRow(symbol: ok ? "sparkle" : "arrow.down.circle", title: h.name, subtitle: subtitle, trailing: nil) { [weak self] in if ok { self?.step2(h) } }
-            if !ok { r.alphaValue = 0.45; r.setAccessibilityLabel(L("agent.not_installed", ["name": h.name])); r.toolTip = L("agent.not_installed", ["name": h.name]) }
+            let r = ListRow(symbol: ok ? "sparkle" : "arrow.down.circle", title: h.name, subtitle: subtitle, trailing: nil) { [weak self] in
+                if ok { self?.step2(h) } else { AgentChooser.copyInstallHint(h) }
+            }
+            if !ok { r.alphaValue = 0.6; r.setAccessibilityLabel(L("agent.not_installed", ["name": h.name])); r.toolTip = L("agent.not_installed", ["name": h.name]) }
             else { r.toolTip = h.name }
             add(r)
         }

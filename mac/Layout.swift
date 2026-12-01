@@ -249,7 +249,13 @@ extension App {
         setPane(.chat, on: !visibleChat)
     }
     @objc func focusBrowser() { if tabs.indices.contains(cur) { window.makeFirstResponder(tab.web) } }
-    @objc func revealFiles() { NSWorkspace.shared.activateFileViewerSelecting([statsURL.deletingLastPathComponent()]) }
+    /// The browser's data folder (stats, favicons, blocked counter). Created on demand so Finder has something to open.
+    func appDataFolder() -> URL {
+        let d = statsURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    @objc func revealFiles() { NSWorkspace.shared.activateFileViewerSelecting([appDataFolder()]) }
 
     @objc func showChooser() {
         guard let root = window.contentView else { return }
