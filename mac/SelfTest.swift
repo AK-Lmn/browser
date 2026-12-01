@@ -135,6 +135,18 @@ enum SelfTest {
         tick()
     }
 
+    /// The view that receives a click at `p` (in `v`'s coordinates): the front-most visible subview under it, depth first.
+    /// Passthrough surfaces take no clicks, as in the app.
+    static func topmostView(at p: NSPoint, in v: NSView) -> NSView? {
+        for sub in v.subviews.reversed() where !sub.isHidden {
+            if let s = sub as? Surface, s.passthrough { continue }
+            let q = sub.convert(p, from: v)
+            guard sub.bounds.contains(q) else { continue }
+            return topmostView(at: q, in: sub) ?? sub
+        }
+        return nil
+    }
+
     /// Every view in the main window, depth first.
     static func allViews(_ app: App) -> [NSView] {
         func walk(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(walk) }
@@ -451,6 +463,153 @@ enum SelfTest {
                     app.plus.performClose(nil)
                     done(o)
                 }
+            }
+        }
+
+        // chrome-status controls: each one does what its label says, or is not there
+
+        // A click on a button whose popover is open closes it and leaves it closed. The system closes a transient popover
+        // on mouseDown (`close`), then the button's action runs on mouseUp (`toggle`, the same click).
+        func closeThenClick(_ toggle: @escaping () -> Void, _ isShown: @escaping () -> Bool, _ close: @escaping () -> Void, _ done: @escaping Done) {
+            toggle()
+            expect(within: 2, isShown, pass: "popover open", fail: "popover did not open", { o in
+                guard case .pass = o else { return done(o) }
+                close()
+                toggle()
+                let reopened = isShown()
+                if reopened { close() }
+                done(reopened ? .fail("the click that closed it reopened it") : .pass("the click that closed it left it closed"))
+            })
+        }
+        register("tools-click-closes-open-popover") { app, done in
+            closeThenClick({ app.toggleTools() }, { app.toolsPop.isShown }, { PopoverToggle.closeAsMouseDown(app.toolsPop) }, done)
+        }
+        register("ports-chip-click-closes-open-popover") { app, done in
+            closeThenClick({ app.togglePorts() }, { app.portsPop.isShown }, { PopoverToggle.closeAsMouseDown(app.portsPop) }, done)
+        }
+        register("usage-chip-click-closes-open-popover") { app, done in
+            closeThenClick({ app.toggleUsage() }, { app.usagePop.isShown }, { PopoverToggle.closeAsMouseDown(app.usagePop) }, done)
+        }
+        register("downloads-click-closes-open-popover") { app, done in
+            closeThenClick({ app.toggleDownloads() }, { DownloadsPopover.shared.isShown }, { PopoverToggle.closeAsMouseDown(DownloadsPopover.shared) }, done)
+        }
+        register("plus-click-closes-open-popover") { app, done in
+            closeThenClick({ app.togglePlus() }, { app.plus.isShown }, { PopoverToggle.closeAsMouseDown(app.plus) }, done)
+        }
+
+        register("private-badge-is-a-label-not-a-button") { app, done in
+            // the badge only shows in a private window; it must not be a control, since it has no action
+            let c = app.openPrivateWindow(url: nil)
+            let badge = c.app.toolbar.badge
+            let isControl = (badge as Any) is NSControl, shown = !badge.isHidden   // dynamic cast: a static one is always false
+            c.app.window.close()
+            done(!isControl && shown ? .pass("Private badge shown in a private window, not a control")
+                 : .fail("badge is a control \(isControl), shown \(shown)"))
+        }
+
+        register("tools-profile-anchor-is-visible") { app, done in
+            // Tools > Profile pops the profile menu from a control on screen: the sidebar button, or the Tools button
+            let a = app.profileAnchor()
+            let visible = a.window != nil && !a.isHiddenOrHasHiddenAncestor
+            done(visible ? .pass("profile menu anchored to \(a === app.profileBtn ? "the sidebar profile button" : "the Tools button")")
+                 : .fail("profile menu anchored to a hidden view"))
+        }
+
+        register("usage-chip-shows-count-not-target") { app, done in
+            // the chip shows today's page loads as counted; no percentage of an invented daily budget
+            let text = app.statusBar.chips["usage"]?.text.stringValue ?? ""
+            done(Int(text) != nil ? .pass("usage chip reads \(text) page loads") : .fail("usage chip reads '\(text)'"))
+        }
+
+        register("usage-chip-opens-breakdown") { app, done in
+            app.toggleUsage()
+            expect(within: 2, { app.usagePop.isShown }, pass: "breakdown popover opened", fail: "usage chip opened no popover") { o in
+                app.usagePop.performClose(nil)
+                done(o)
+            }
+        }
+
+        register("connections-no-placeholder-chat-row") { app, done in
+            // the Chat row was a fixed "Not built yet"; it is gone until there is a real chat state to show
+            let ids = app.connectionRows().map { $0.id }
+            done(!ids.contains("chat") ? .pass("connection rows: \(ids.joined(separator: ", "))") : .fail("a Chat placeholder row is still listed"))
+        }
+
+        register("updates-card-button-says-what-it-does") { app, done in
+            // the card button types the command without Return: its label is "Type in Terminal", not "Update"
+            let saved = app.updateInfos
+            app.updateInfos.append(UpdateInfo(name: "Bun", current: "1.0.0", latest: "1.1.0", behind: 1, checkedAt: Date(), error: nil, notes: nil))
+            app.toggleUpdates()   // shows the popover: its rows are built on first show
+            func walk(_ x: NSView) -> [NSView] { [x] + x.subviews.flatMap(walk) }
+            let labels = (app.updatesPop.contentViewController?.view).map { walk($0).compactMap { $0.accessibilityLabel() } } ?? []
+            app.updatesPop.performClose(nil)
+            app.updateInfos = saved; app.updatesPop.refresh()
+            let ok = labels.contains(L("upd.type_term")) && !labels.contains(L("upd.update"))
+            done(ok ? .pass("card button reads '\(L("upd.type_term"))'") : .fail("card labels \(labels.filter { $0.contains("pdat") || $0.contains("Type") })"))
+        }
+
+        register("resources-column-header-click-sorts") { app, done in
+            // the header labels sit under their click areas: a click on the text itself must reach the header
+            app.toggleResources()
+            expect(within: 2, { app.resourcesPop.isShown }, pass: "resources open", fail: "resources did not open") { o in
+                guard case .pass = o else { return done(o) }
+                let pop = app.resourcesPop
+                guard let root = pop.contentViewController?.view else { pop.performClose(nil); return done(.fail("no content view")) }
+                func find(_ s: String) -> NSTextField? {
+                    func walk(_ x: NSView) -> [NSView] { [x] + x.subviews.flatMap(walk) }
+                    return walk(root).compactMap { $0 as? NSTextField }.first { $0.stringValue == s && !$0.isHiddenOrHasHiddenAncestor }
+                }
+                func pressAt(_ s: String) -> (Bool, Bool)? {
+                    guard let l = find(s) else { return nil }
+                    let hit = topmostView(at: l.convert(NSPoint(x: l.bounds.midX, y: l.bounds.midY), to: root), in: root)
+                    guard let p = hit as? Pressable else { return (false, pop.sortMem) }
+                    _ = p.accessibilityPerformPress()
+                    return (true, pop.sortMem)
+                }
+                let cpu = pressAt(L("res.cpu"))
+                let mem = pressAt(L("res.mem"))
+                pop.performClose(nil)
+                guard let c = cpu, let m = mem else { return done(.fail("CPU or MEMORY header not on screen")) }
+                done(c.0 && !c.1 && m.0 && m.1 ? .pass("clicking the CPU and MEMORY text sorts by each")
+                     : .fail("CPU header reached a control \(c.0), sort memory \(c.1); MEMORY header reached a control \(m.0), sort memory \(m.1)"))
+            }
+        }
+
+        register("resources-rows-hover-only-when-they-act") { app, done in
+            // a row with no action must not look clickable: no hover fill exists where nothing opens
+            app.toggleResources()
+            expect(within: 4, { !app.resourcesPop.resRows.isEmpty }, pass: "rows rendered", fail: "no rows rendered within 4 s") { o in
+                guard case .pass = o else { app.resourcesPop.performClose(nil); return done(o) }
+                let rows = app.resourcesPop.resRows
+                let mismatched = rows.filter { ($0.hoverFill != nil) != $0.hasAction }.count
+                let inert = rows.filter { !$0.hasAction }.count
+                app.resourcesPop.performClose(nil)
+                done(mismatched == 0 && inert >= 1 ? .pass("\(rows.count) rows, \(inert) with no action and no hover")
+                     : .fail("\(mismatched) rows whose hover disagrees with their action, \(inert) inert of \(rows.count)"))
+            }
+        }
+
+        register("resources-engine-row-opens-connections") { app, done in
+            app.toggleResources()
+            expect(within: 2, { app.resourcesPop.isShown }, pass: "resources open", fail: "resources did not open") { o in
+                guard case .pass = o else { return done(o) }
+                app.resourcesPop.showEngineDetails()
+                expect(within: 2, { app.connectionsPop.isShown }, pass: "Bun row opened the Connections popover", fail: "Bun row opened no Connections popover") { o2 in
+                    app.connectionsPop.performClose(nil)
+                    done(o2)
+                }
+            }
+        }
+
+        register("resources-terminal-row-shows-terminal") { app, done in
+            let was = app.visibleTerminal
+            app.toggleResources()
+            expect(within: 2, { app.resourcesPop.isShown }, pass: "resources open", fail: "resources did not open") { o in
+                guard case .pass = o else { return done(o) }
+                app.resourcesPop.showTerminalPane()
+                let shown = app.visibleTerminal
+                if !was { app.setPane(.terminal, on: false) }   // put the pane back as it was
+                done(shown ? .pass("Terminal row shows the terminal pane") : .fail("terminal pane not shown by the Terminal row"))
             }
         }
 

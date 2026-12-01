@@ -136,10 +136,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var resourcesPop = ResourcesPopover(app: self)
     lazy var updatesPop = UpdatesPopover(app: self)
     lazy var remotePop = RemotePopover(app: self)
+    lazy var usagePop = UsagePopover(app: self)
     let scanner = PortScanner(), sampler = ProcSampler(), updater = UpdateChecker()
     var connSnap = ConnSnapshot()
     var portsOurs: Int?, portsOther: Int?
-    enum Usage { case loads(Int), failed }
+    enum Usage { case today(DayStats), failed }
     var usage: Usage?
     var resSummary: String?
     var updateInfos: [UpdateInfo] = []
@@ -319,7 +320,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
         for (k, c) in statusChipList {
             switch k {
-            case "usage": c.onClick = { [weak self] in self?.refreshUsage() }
+            case "usage": c.onClick = { [weak self] in self?.toggleUsage() }
             case "keepAwake": c.onClick = { [weak self] in self?.toggleKeepAwake() }; c.onSecondary = { [weak self, weak c] in if let c = c { self?.keepAwakeMenu(from: c) } }
             case "updates": c.onClick = { [weak self] in self?.toggleUpdates() }
             case "resources": c.onClick = { [weak self] in self?.toggleResources() }
@@ -537,6 +538,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     // MARK: "+" quick panel
     @objc func togglePlus() {
         if plus.isShown { plus.performClose(nil); return }
+        if PopoverToggle.justClosed(plus) { return }
         if !sideShown { toggleSidebar() }
         plus.reload()
         plus.show(relativeTo: plusBtn.bounds, of: plusBtn, preferredEdge: .maxY)
@@ -574,6 +576,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     @objc func toggleTools() {
         if toolsPop.isShown { toolsPop.performClose(nil); return }
+        if PopoverToggle.justClosed(toolsPop) { return }
         toolsPop.reload()
         toolsPop.show(relativeTo: toolbar.tools.bounds, of: toolbar.tools, preferredEdge: .maxY)
     }
@@ -1256,7 +1259,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         line += "\n"
         if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
         else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
-        if case .loads = usage { usage = nil; refreshChips() }   // a failed read stays failed until the user presses Refresh
+        if case .today = usage { usage = nil; refreshChips() }   // a failed read stays failed until the user presses Refresh
     }
     @objc func showStats() {
         addTab(url: nil)

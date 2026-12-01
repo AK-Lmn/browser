@@ -296,7 +296,6 @@ extension App {
                                       guard let s = self else { return }
                                       NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.mcpConfigJSON(), forType: .string)
                                       ToastCenter.show(ToastSpec(body: L("toast.mcp_copied"), id: "conn")) })))
-        rows.append(ConnectionRow(id: "chat", title: L("conn.chat"), detail: L("conn.chat_unbuilt"), state: .unavailable, action: nil))
         return rows
     }
     var connOKCount: Int { connectionRows().filter { $0.state == .ok }.count }
@@ -342,34 +341,32 @@ extension App {
             switch r.id { case "engine": return L("conn.d_engine", ["state": r.state == .ok ? L("conn.up") : r.state == .error ? L("conn.blocked") : L("conn.off_short")])
             case "terminal": return L("conn.d_terminal", ["state": r.state == .ok ? L("conn.up") : L("conn.off_short")])
             case "mcp": return L("conn.d_mcp", ["n": connSnap.mcpAgents])
-            default: return L("conn.d_chat") } }.joined(separator: ", ")
+            default: return "" } }.filter { !$0.isEmpty }.joined(separator: ", ")
         c["connections"]!.set(count: ok, text: nil, tip: L("tip.conn", ["desc": desc]), active: connectionsPop.open, badge: false)
     }
-    // MARK: usage chip: today's page loads from stats.jsonl against a daily budget. Read on demand, never polled.
-    static let usageBudget = 200   // page loads per day; a target shown in the tooltip, not a measurement
-    /// nil means the file exists but cannot be read. A missing file is an honest zero (nothing recorded yet).
-    static func usageLoads(from file: URL) -> Int? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return 0 }
-        guard let h = try? FileHandle(forReadingFrom: file) else { return nil }
-        try? h.close()
-        guard (try? String(contentsOf: file, encoding: .utf8)) != nil else { return nil }
-        return DayStats.today(from: file, blocked: 0).loads
+    // MARK: usage chip: today's page loads, counted from stats.jsonl. Read when the chip is first drawn, on Refresh,
+    // after each recorded load and when its popover opens. Never polled. There is no target or budget: the chip shows
+    // what was counted.
+    /// Today's counts from stats.jsonl, or .failed when the file exists but cannot be read. A missing file is zero.
+    func readUsage() -> Usage {
+        if FileManager.default.fileExists(atPath: statsURL.path), (try? String(contentsOf: statsURL, encoding: .utf8)) == nil { return .failed }
+        return .today(DayStats.today(from: statsURL, blocked: blockedCounter.today))
     }
     func refreshUsageChip(_ chip: StatusChip) {
-        if usage == nil { usage = App.usageLoads(from: statsURL).map { .loads($0) } ?? .failed }
+        if usage == nil { usage = readUsage() }
         switch usage! {
-        case .loads(let n):
-            let pct = Int((Double(n) / Double(App.usageBudget) * 100).rounded())
-            chip.set(count: nil, text: "\(pct)%", tip: L("tip.usage", ["n": n, "budget": App.usageBudget, "pct": pct]), active: false, badge: false)
+        case .today(let s):
+            chip.set(count: s.loads, text: nil, tip: L("usage.tip"), active: usagePop.open, badge: false)
             chip.icon.image = sym("gauge.with.dots.needle.33percent", 12, .medium, desc: L("chip.usage"))
-            chip.dotColor = pct >= 100 ? Theme.warn : nil
+            chip.dotColor = s.errors > 0 ? Theme.warn : nil
         case .failed:
-            chip.set(count: nil, text: "!", tip: L("tip.usage_failed"), active: false, badge: true)
+            chip.set(count: nil, text: "!", tip: L("tip.usage_failed"), active: usagePop.open, badge: true)
             chip.icon.image = sym("exclamationmark.triangle", 12, .medium, desc: L("usage.failed"))
             chip.dotColor = nil
         }
     }
     @objc func refreshUsage() { usage = nil; refreshChips() }
+    @objc func toggleUsage() { if let c = statusBar.chips["usage"] { usagePop.toggle(from: c) } }
     var statusChipList: [(String, StatusChip)] { ["usage", "keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
 
     func awakeTick() {

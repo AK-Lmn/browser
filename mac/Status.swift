@@ -212,6 +212,7 @@ class StatusPopover: NSPopover, NSPopoverDelegate {
     }
     func toggle(from c: StatusChip) {
         if isShown { performClose(nil); return }
+        if PopoverToggle.justClosed(self) { return }
         chip = c
         show(relativeTo: c.bounds, of: c, preferredEdge: .maxY)
     }
@@ -422,6 +423,50 @@ final class ConnectionsPopover: StatusPopover {
     override func closed() { busy = false; sig = "" }
 }
 
+// MARK: Usage (today's page loads, counted from stats.jsonl on open; nothing is polled)
+
+final class UsagePopover: StatusPopover {
+    private let rows = rowsStack()
+    private let foot = label(L("usage.foot"), size: 11, color: Theme.text3)
+    init(app: App) { super.init(app: app, width: 300) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func build() {
+        let r = iconBtn("arrow.clockwise", L("tip.refresh"), box: 22) { [weak self] in self?.refresh() }
+        addFull(PopHeader(symbol: "gauge.with.dots.needle.33percent", title: L("usage.title"), actions: [r]))
+        addFull(rows)
+        addFull(hair())
+        let fb = NSView(); fb.translatesAutoresizingMaskIntoConstraints = false; fb.addSubview(foot)
+        foot.maximumNumberOfLines = 2; foot.lineBreakMode = .byWordWrapping; foot.preferredMaxLayoutWidth = 268
+        NSLayoutConstraint.activate([foot.leadingAnchor.constraint(equalTo: fb.leadingAnchor, constant: 16), foot.trailingAnchor.constraint(equalTo: fb.trailingAnchor, constant: -16),
+                                     foot.topAnchor.constraint(equalTo: fb.topAnchor, constant: 6), foot.bottomAnchor.constraint(equalTo: fb.bottomAnchor, constant: -10)])
+        addFull(fb)
+    }
+    /// Re-reads stats.jsonl each time the popover opens (and on Refresh), then shows the counts as they are.
+    override func refresh() {
+        app.usage = app.readUsage(); app.refreshChips()
+        rows.arrangedSubviews.forEach { rows.removeArrangedSubview($0); $0.removeFromSuperview() }
+        switch app.usage ?? .failed {
+        case .today(let s):
+            for (t, n) in [(L("usage.loads"), s.loads), (L("usage.errors"), s.errors), (L("usage.fast"), s.fast), (L("usage.blocked"), s.blocked)] {
+                addRow(usageRow(t, "\(n)"), to: rows)
+            }
+        case .failed:
+            let l = label(L("tip.usage_failed"), size: 12, color: Theme.bad)
+            l.maximumNumberOfLines = 2; l.lineBreakMode = .byWordWrapping; l.preferredMaxLayoutWidth = 268
+            let b = NSView(); b.translatesAutoresizingMaskIntoConstraints = false; b.addSubview(l)
+            NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: b.leadingAnchor, constant: 12), l.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -12),
+                                         l.topAnchor.constraint(equalTo: b.topAnchor, constant: 10), l.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -10)])
+            addRow(b, to: rows)
+        }
+    }
+    private func usageRow(_ title: String, _ value: String) -> NSView {
+        let v = label(value, size: 14, weight: .semibold)
+        v.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        return makeRow(height: 36, dot: nil, title: label(title, size: 13), sub: nil, trailing: [v], leftPad: 12)
+    }
+}
+
 // MARK: Updates (button-only)
 
 final class UpdatesPopover: StatusPopover {
@@ -456,7 +501,8 @@ final class UpdatesPopover: StatusPopover {
         var acts: [NSView] = []
         if let u = i.notes { acts.append(textBtn(L("upd.notes"), color: Theme.text2) { NSWorkspace.shared.open(u) }) }
         acts.append(NSView())
-        acts.append(textBtn(L("upd.update"), weight: .semibold) { [weak self] in self?.typeUpgrade(name) })
+        // the button types the command and waits for Return: its label says that, not "Update"
+        acts.append(textBtn(L("upd.type_term"), weight: .semibold) { [weak self] in self?.typeUpgrade(name) })
         let ar = NSStackView(views: acts); ar.orientation = .horizontal; ar.spacing = 6; ar.alignment = .centerY
         let st = NSStackView(views: [t, d, ar]); st.orientation = .vertical; st.spacing = 4; st.alignment = .leading; st.translatesAutoresizingMaskIntoConstraints = false
         c.addSubview(st); ar.widthAnchor.constraint(equalTo: st.widthAnchor).isActive = true

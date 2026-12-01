@@ -97,6 +97,9 @@ final class ResRow: Pressable {
     required init?(coder: NSCoder) { fatalError() }
     override func mouseEntered(with e: NSEvent) { super.mouseEntered(with: e); if model?.canDiscard == true { discard.alphaValue = 1 } }
     override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); discard.alphaValue = 0 }
+    /// A row with nothing to open gets no hover fill and no press fill: it does not look clickable.
+    var hasAction: Bool { model?.onClick != nil }
+    override func mouseDown(with e: NSEvent) { if hasAction { super.mouseDown(with: e) } }
 
     func apply(_ m: ResModel) {
         model = m
@@ -112,6 +115,7 @@ final class ResRow: Pressable {
         spark.isHidden = m.history == nil; spark.values = m.history ?? []
         cpu.stringValue = m.cpu; mem.stringValue = m.mem
         alphaValue = m.alpha
+        hoverFill = m.onClick == nil ? nil : Theme.hover
         discard.isHidden = !m.canDiscard
         toolTip = m.host.isEmpty ? m.title : "\(m.title)\n\(m.host)"
         setAccessibilityLabel("\(m.title), \(m.mem)")
@@ -132,7 +136,10 @@ final class ResourcesPopover: StatusPopover {
     private let diskLine = label(L("res.not_scanned"), size: 12, color: Theme.text2)
     private var scanBtn: HoverButton!
     private var mode = Mode.resources
-    private var sortMem = true, tabsOpen = true, busy = false
+    private(set) var sortMem = true
+    private var tabsOpen = true, busy = false
+    /// The group and process rows as laid out, for the SelfTest checks.
+    var resRows: [ResRow] { list.stack.arrangedSubviews.compactMap { $0 as? ResRow } }
     private var rowViews: [String: ResRow] = [:], structKey = "", termKey = ""
     private var freedBefore: UInt64?, freedTicks = 0
     private var webTotal: UInt64 = 0
@@ -242,7 +249,7 @@ final class ResourcesPopover: StatusPopover {
             cm.leadingAnchor.constraint(equalTo: cpuHead.leadingAnchor), cm.trailingAnchor.constraint(equalTo: cpuHead.trailingAnchor), cm.topAnchor.constraint(equalTo: v.topAnchor), cm.bottomAnchor.constraint(equalTo: v.bottomAnchor),
             mm.leadingAnchor.constraint(equalTo: memHead.leadingAnchor), mm.trailingAnchor.constraint(equalTo: memHead.trailingAnchor), mm.topAnchor.constraint(equalTo: v.topAnchor), mm.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        v.subviews.forEach { if $0 === cpuHead || $0 === memHead || $0 === used { v.addSubview($0) } }   // labels above the hit areas
+        // the hit areas were added after the labels, so they sit on top of them: a click on the text reaches the header
         return v
     }
     private func setSort(mem: Bool) {
@@ -354,8 +361,8 @@ final class ResourcesPopover: StatusPopover {
         groups.append((key(appS.mem, appS.cpu), ResModel(id: "g-app", kind: .group, title: L("res.row_app"), cpu: cpuStr(appS.cpu), mem: fmtBytes(appS.mem), history: app.sampler.history(me))))
         groups.append((key(webS.mem, webS.cpu), ResModel(id: "g-tabs", kind: .group, title: L("res.row_tabs", ["n": live.count]), chevron: tabsOpen, cpu: cpuStr(webS.cpu), mem: tabPids.isEmpty ? "–" : fmtBytes(webS.mem), history: sumHistory(webPids),
                                                           onClick: { [weak self] in self?.tabsOpen.toggle(); self?.structKey = ""; self?.render() })))
-        if !engPids.isEmpty { groups.append((key(engS.mem, engS.cpu), ResModel(id: "g-engine", kind: .group, title: L("res.row_engine"), cpu: cpuStr(engS.cpu), mem: fmtBytes(engS.mem), history: sumHistory(engPids)))) }
-        if !termPids.isEmpty { groups.append((key(termS.mem, termS.cpu), ResModel(id: "g-term", kind: .group, title: L("chip.terminal"), cpu: cpuStr(termS.cpu), mem: fmtBytes(termS.mem), history: sumHistory(termPids)))) }
+        if !engPids.isEmpty { groups.append((key(engS.mem, engS.cpu), ResModel(id: "g-engine", kind: .group, title: L("res.row_engine"), cpu: cpuStr(engS.cpu), mem: fmtBytes(engS.mem), history: sumHistory(engPids), onClick: { [weak self] in self?.showEngineDetails() }))) }
+        if !termPids.isEmpty { groups.append((key(termS.mem, termS.cpu), ResModel(id: "g-term", kind: .group, title: L("chip.terminal"), cpu: cpuStr(termS.cpu), mem: fmtBytes(termS.mem), history: sumHistory(termPids), onClick: { [weak self] in self?.showTerminalPane() }))) }
         var models: [ResModel] = []
         for (_, g) in groups.sorted(by: { $0.0 > $1.0 }) {
             models.append(g)
@@ -381,7 +388,7 @@ final class ResourcesPopover: StatusPopover {
         let tms: [ResModel] = termProcs.map { p in
             let s = samples[p.pid]
             let exe = (p.cmd.split(separator: " ").first.map(String.init) ?? p.cmd) as NSString
-            return ResModel(id: "p\(p.pid)", kind: .proc, title: exe.lastPathComponent, host: p.cmd, cpu: cpuStr(s?.cpu), mem: s.map { fmtBytes($0.footprint) } ?? "–")
+            return ResModel(id: "p\(p.pid)", kind: .proc, title: exe.lastPathComponent, host: p.cmd, cpu: cpuStr(s?.cpu), mem: s.map { fmtBytes($0.footprint) } ?? "–", onClick: { [weak self] in self?.showTerminalPane() })
         }
         if tk != termKey {
             termKey = tk
@@ -411,6 +418,19 @@ final class ResourcesPopover: StatusPopover {
         }
         m.onDiscard = { [weak self, weak t] in if let s = self, let t = t { s.discardOne(t) } }
         return m
+    }
+
+    // MARK: group and process rows: what a click on them does
+
+    /// The Bun engine group: the Connections popover holds the engine's start, stop and restart.
+    func showEngineDetails() {
+        performClose(nil)
+        app.toggleConnections()
+    }
+    /// The Terminal group and its process rows: the terminal pane, shown and brought forward.
+    func showTerminalPane() {
+        performClose(nil)
+        if !app.visibleTerminal { app.setPane(.terminal, on: true) } else if !app.term.shown { app.term.show() }
     }
 
     // MARK: actions

@@ -146,6 +146,7 @@ final class DownloadsPopover: NSPopover, NSPopoverDelegate {
 
     func toggle(relativeTo v: NSView) {
         if isShown { performClose(nil); return }
+        if PopoverToggle.justClosed(self) { return }
         rebuild()
         show(relativeTo: v.bounds, of: v, preferredEdge: .maxY)
     }

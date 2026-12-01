@@ -186,7 +186,14 @@ extension App {
     }
 
     @objc func showProfileMenu() {
-        profileMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: profileBtn.bounds.height), in: profileBtn)
+        let anchor = profileAnchor()
+        profileMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height), in: anchor)
+    }
+    /// The profile button lives in the sidebar, which can be hidden (Tools > Profile then has nothing to point at).
+    /// In that case the menu drops from the toolbar's Tools button instead.
+    func profileAnchor() -> NSView {
+        let visible = sideShown && profileBtn.window != nil && !profileBtn.isHiddenOrHasHiddenAncestor
+        return visible ? profileBtn : toolbar.tools
     }
 
     /// The profile menu. A private window has no profiles to switch to, so its menu says so instead of offering items that do nothing.

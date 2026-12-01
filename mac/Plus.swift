@@ -48,6 +48,32 @@ final class BlockedCounter {
     var today: Int { roll(); return n }
 }
 
+// MARK: popover toggles
+
+/// A transient popover is closed by the system on mouseDown, before the button's action runs on mouseUp. Without a
+/// guard, the click that closes an open popover finds it closed and opens it again. `justClosed` reports a popover
+/// closed in the last 0.4 s: a toggle that sees it is the same click, so it does nothing more.
+enum PopoverToggle {
+    private static var closedAt: [ObjectIdentifier: Date] = [:]
+    private static var simulating = false
+    private static let watch: NSObjectProtocol = NotificationCenter.default.addObserver(forName: NSPopover.willCloseNotification, object: nil, queue: .main) { n in
+        // only a close while a mouse button goes down is the system's dismissal for that click; a close made by code is not
+        let down = [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(NSApp.currentEvent?.type ?? .applicationDefined)
+        guard let p = n.object as? NSPopover, simulating || down else { return }
+        closedAt[ObjectIdentifier(p)] = Date()
+    }
+    static func justClosed(_ p: NSPopover) -> Bool {
+        _ = watch
+        guard let t = closedAt[ObjectIdentifier(p)] else { return false }
+        return Date().timeIntervalSince(t) < 0.4
+    }
+    /// The close the system makes on mouseDown, for the SelfTest: the same notification, made as code.
+    static func closeAsMouseDown(_ p: NSPopover) {
+        _ = watch
+        simulating = true; p.performClose(nil); simulating = false
+    }
+}
+
 // MARK: small views
 
 /// A rounded box that reacts to hover and click.

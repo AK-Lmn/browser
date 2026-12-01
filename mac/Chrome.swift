@@ -18,7 +18,10 @@ final class PageToolbar: NSView {
     let device = HoverButton(symbol: "iphone.and.ipad", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
     let downloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let tools = HoverButton(symbol: "square.grid.2x2", key: "tip.tools", size: 14)
-    let badge = NSButton(title: "", target: nil, action: nil)   // "Private", shown only in a private window
+    // "Private": a label, not a button. A private window has no action to offer, so it does not look like one.
+    // Shown only in a private window.
+    let badge = Surface()
+    private let badgeIcon = NSImageView(), badgeText = label("", size: 11, weight: .semibold, color: .white)
     private var chatAfterTools: NSLayoutConstraint!, badgeAfterTools: NSLayoutConstraint!, badgeBeforeChat: NSLayoutConstraint!
     let box = Surface()
     let url: URLField
@@ -47,15 +50,20 @@ final class PageToolbar: NSView {
         chat.heightAnchor.constraint(equalToConstant: 28).isActive = true
         chat.widthAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
 
-        badge.attributedTitle = NSAttributedString(string: L("private.badge"), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
-        badge.image = NSImage(systemSymbolName: "eye.slash.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold).applying(.init(paletteColors: [.white])))
-        badge.isBordered = false; badge.imagePosition = .imageLeading; badge.imageHugsTitle = true; badge.focusRingType = .none
-        badge.wantsLayer = true; badge.layer?.cornerRadius = 6
-        badge.layer?.backgroundColor = NSColor(calibratedRed: 0.31, green: 0.17, blue: 0.48, alpha: 1).cgColor
-        badge.isHidden = true; badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.radius = 6; badge.fill = NSColor(calibratedRed: 0.31, green: 0.17, blue: 0.48, alpha: 1)
+        badgeText.stringValue = L("private.badge")
+        badgeIcon.image = sym("eye.slash.fill", 10, .semibold); badgeIcon.contentTintColor = .white
+        badgeIcon.translatesAutoresizingMaskIntoConstraints = false
+        let badgeStack = NSStackView(views: [badgeIcon, badgeText]); badgeStack.orientation = .horizontal; badgeStack.spacing = 4; badgeStack.alignment = .centerY
+        badgeStack.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(badgeStack)
+        badge.isHidden = true
+        badge.setAccessibilityRole(.staticText)
         LocalizedTip.bind(badge, "tip.private")
         badge.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        NSLayoutConstraint.activate([badgeStack.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 8),
+                                     badgeStack.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -8),
+                                     badgeStack.centerYAnchor.constraint(equalTo: badge.centerYAnchor)])
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
         for v in [toggle, back, forward, reload, box, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
