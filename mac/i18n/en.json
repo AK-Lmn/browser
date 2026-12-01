@@ -484,6 +484,7 @@
  "toast.reader_copy": "Showing reader copy (page failed to load in WebKit)",
  "toast.sim_web_only": "Only web pages (http/https) can open in the Simulator",
  "toast.unpinned": "Unpinned",
+ "toolbar.chat": "Chat",
  "tools.auto": "Auto layout by time",
  "tools.auto_off": "Off",
  "tools.auto_on": "On: mail and news in the morning, media at lunch, terminal at night",

@@ -37,11 +37,12 @@ final class PageToolbar: NSView {
         LocalizedTip.bind(chat, "tip.chat")
         chat.restFill = Theme.hover; chat.hoverFill = Theme.hoverStrong
         chat.layer?.cornerRadius = 8
-        chat.imagePosition = .imageOnly
+        chat.imagePosition = .imageLeading; chat.imageHugsTitle = true
+        chat.attributedTitle = NSAttributedString(string: L("toolbar.chat"), attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: Theme.text])
         chat.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.systemOrange])))
         chat.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        chat.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        chat.widthAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
 
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
         for v in [toggle, back, forward, reload, box, device, tools, chat, line] as [NSView] { addSubview(v) }

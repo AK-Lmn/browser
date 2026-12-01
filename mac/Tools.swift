@@ -27,7 +27,11 @@ final class ToolsPopover: NSPopover {
     required init?(coder: NSCoder) { fatalError() }
 
     func reload() { rebuild() }
-    private func keys(_ s: String) -> NSTextField { label(s, size: 12, color: Theme.text3) }
+    private func keys(_ s: String) -> NSView? {
+        if s.isEmpty { return nil }
+        let k = NSStackView(views: s.map { KeyCap(String($0)) }); k.spacing = 3
+        return k
+    }
     private func row(_ symbol: String, _ title: String, _ sub: String, _ shortcut: String, enabled: Bool = true, _ f: @escaping () -> Void) {
         let r = ListRow(symbol: symbol, title: title, subtitle: sub, trailing: keys(shortcut)) { [weak self] in self?.performClose(nil); f() }
         if !enabled { r.alphaValue = 0.4; r.onClick = nil }
