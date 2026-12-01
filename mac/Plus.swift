@@ -367,22 +367,29 @@ final class PlusPopover: NSPopover {
 
         // D: strip
         let strip = NSStackView(); strip.distribution = .fillEqually; strip.spacing = 6; strip.translatesAutoresizingMaskIntoConstraints = false
-        func tile(_ s: String, _ title: String, _ f: @escaping () -> Void) -> Pressable {
+        func tile(_ s: String, _ title: String, caption: Bool = false, _ f: @escaping () -> Void) -> Pressable {
             let p = Pressable(); p.radius = 10; p.onClick = f
             let i = NSImageView(image: sym(s, 22) ?? NSImage()); i.contentTintColor = Theme.text2; i.translatesAutoresizingMaskIntoConstraints = false
             p.addSubview(i)
+            if caption {   // icon over a text label, as in the reference panel
+                let c = label(title, size: 12, color: Theme.text2); c.translatesAutoresizingMaskIntoConstraints = false; p.addSubview(c)
+                NSLayoutConstraint.activate([p.heightAnchor.constraint(equalToConstant: 62),
+                    i.centerXAnchor.constraint(equalTo: p.centerXAnchor), i.topAnchor.constraint(equalTo: p.topAnchor, constant: 8),
+                    c.centerXAnchor.constraint(equalTo: p.centerXAnchor), c.bottomAnchor.constraint(equalTo: p.bottomAnchor, constant: -6)])
+            } else {
             NSLayoutConstraint.activate([p.heightAnchor.constraint(equalToConstant: 44),
                 i.centerXAnchor.constraint(equalTo: p.centerXAnchor), i.centerYAnchor.constraint(equalTo: p.centerYAnchor)])
+            }
             p.setAccessibilityRole(.button); p.setAccessibilityLabel(title); p.toolTip = title
             return p
         }
         let bottom = NSStackView(); bottom.distribution = .fillEqually; bottom.spacing = 6; bottom.translatesAutoresizingMaskIntoConstraints = false
-        bottom.addArrangedSubview(tile("mic", L("plus.dictate")) { [weak self] in
+        bottom.addArrangedSubview(tile("mic", L("plus.dictate"), caption: true) { [weak self] in
             self?.performClose(nil); NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) })
-        bottom.addArrangedSubview(tile("desktopcomputer", L("plus.computers")) { [weak self] in
+        bottom.addArrangedSubview(tile("desktopcomputer", L("plus.computers"), caption: true) { [weak self] in
             self?.performClose(nil); self?.app.openChip("https://chat.flisk.si/", "") })
         var modelTile: Pressable!
-        modelTile = tile("cpu", L("plus.model")) { [weak self] in
+        modelTile = tile("cpu", L("plus.model"), caption: true) { [weak self] in
             guard let s = self else { return }; s.modelPop.reload(); s.modelPop.show(relativeTo: modelTile.bounds, of: modelTile, preferredEdge: .maxY) }
         bottom.addArrangedSubview(modelTile)
         full(bottom)

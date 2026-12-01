@@ -365,6 +365,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "connections": self.toggleConnections()
                         case "resources": self.toggleResources()
                         case "updates": self.toggleUpdates()
+                        case "remote": self.toggleRemote()
                         case "profile":   // creates a throwaway profile and switches to it, then back to Default
                             let p = Profile(id: UUID(), name: "Demo", emoji: "\u{1F680}", colour: "blue"); ProfileStore.shared.add(p); self.switchProfile(p)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.showProfileMenu() }
