@@ -152,6 +152,8 @@
  "dlg.discard": "Discard",
  "dlg.discard_body": "\"{title}\" is pinned. It frees its memory and reopens when you click it, but its scroll position in the page and any unsaved input are lost.",
  "dlg.discard_title": "Discard a pinned tab?",
+ "dlg.js_page": "This page",
+ "dlg.js_stop": "Stop dialogs from this site",
  "dlg.new_profile": "New profile",
  "dlg.new_profile_info": "Each profile keeps its own logins, cookies and tabs.",
  "dlg.new_space": "New space",
