@@ -225,7 +225,7 @@ final class PinGridView: NSView {
     func clearSelection() { marked = []; anchor = nil; paint() }
     func select(_ id: UUID, _ mods: NSEvent.ModifierFlags) {
         window?.makeFirstResponder(self)
-        if mods.contains(.shift), let a = anchor ?? order.first(where: { t in tiles.contains { $0.tabID == t && $0.selected } }),
+        if mods.contains(.shift), let a = anchor ?? order.first(where: { t in tiles.contains { $0.tabID == t && $0.selected } }) ?? order.first,   // no anchor yet: the open tab, else the first tile
            let i = order.firstIndex(of: a), let j = order.firstIndex(of: id) {
             marked = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
             anchor = a

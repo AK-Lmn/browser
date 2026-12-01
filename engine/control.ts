@@ -139,7 +139,9 @@ export const controlTools = [
   { name: "press_control", description: "Press one of the app's own visible controls by accessibility label (exact, else substring) and return what visibly changed in the app.",
     inputSchema: { type: "object", properties: { label: { type: "string" } }, required: ["label"] } },
   { name: "select_pins", description: "Multi-select in the sidebar's pinned grid, same code as the mouse. `from` cmd-clicks tile N, `to` then shift-clicks tile M (selects the range), `toggle` cmd-clicks more tiles, `clear` drops the selection, `delete` closes the selected pinned tabs. Indexes are 0-based grid positions. Returns the selected indexes.",
-    inputSchema: { type: "object", properties: { from: { type: "number" }, to: { type: "number" }, toggle: { type: "array", items: { type: "number" } }, clear: { type: "boolean" }, delete: { type: "boolean" } } } },
+    inputSchema: { type: "object", properties: { from: { type: "number" }, to: { type: "number" }, toggle: { type: "array", items: { type: "number" } }, clear: { type: "boolean" }, delete: { type: "boolean" }, pin: { type: "number", description: "test setup: pin the first N unpinned tabs first" } } } },
+  { name: "click_pin", description: "Real mouse click (NSEvents through the window) on pinned tile `index` (0-based) with `shift` and/or `cmd` held, or `key: \"delete\"` to press Delete. Returns the selected indexes and the first responder. Use it to test shift-select exactly as a user would; plain click (no modifier) opens the tab.",
+    inputSchema: { type: "object", properties: { index: { type: "number" }, shift: { type: "boolean" }, cmd: { type: "boolean" }, key: { type: "string" } } } },
   { name: "menu", description: "Perform a main-menu item by title path, e.g. \"Tools>Layout\" or \"Tab>New Tab\". Quit is refused. Returns what visibly changed.",
     inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
 ]
@@ -297,6 +299,7 @@ const handlers: Record<string, (a: any) => Promise<any>> = {
   },
   async press_control(a) { const r = need(await rpc({ op: "press_control", label: a.label })); return j({ pressed: r.pressed, effect: r.effect }) },
   async select_pins(a) { const r = need(await rpc({ op: "select_pins", ...a })); return j({ pins: r.pins, marked: r.marked, closed: r.closed, pins_left: r.pins_left }) },
+  async click_pin(a) { const r = need(await rpc({ op: "click_pin", ...a })); return j({ pins: r.pins, marked: r.marked, first_responder: r.first_responder, current: r.current }) },
   async menu(a) { const r = need(await rpc({ op: "menu", path: a.path })); return j({ performed: r.performed, effect: r.effect }) },
 }
 

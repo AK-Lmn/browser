@@ -55,6 +55,7 @@ extension AgentControl {
         case "list_controls": listControls(app, done); return true
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
+        case "click_pin": clickPin(o, app, done); return true
         case "select_pins": selectPins(o, app, done); return true
         default: return false
         }
@@ -133,6 +134,7 @@ extension AgentControl {
     /// Pinned-grid multi-select, same code path as the mouse: cmd-click `from`, then shift-click `to` for the range (or cmd-click `toggle` indexes);
     /// `delete` closes the selection like the Delete key, `clear` drops it. Indexes are 0-based positions in the pinned grid.
     static func selectPins(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        if let n = o["pin"] as? Int { for t in app.visible.filter({ !$0.pinned }).prefix(n) { app.pin(t) } }   // test setup: pin the first n open tabs
         let pins = app.visible.filter { $0.pinned }
         func id(_ k: String) -> UUID? { (o[k] as? Int).flatMap { pins.indices.contains($0) ? pins[$0].id : nil } }
         if o["clear"] as? Bool == true { app.grid.clearSelection() }
@@ -148,6 +150,28 @@ extension AgentControl {
             return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "closed": marked, "pins_left": app.visible.filter { $0.pinned }.count]) }
         }
         done(["ok": true, "pins": pins.count, "marked": marked])
+    }
+
+    /// A real mouse click (down and up NSEvents through the window) on pinned tile `index`, with `shift` / `cmd` held, or a Delete key press
+    /// with `key: "delete"`. This exercises hit-testing, modifier flags and first responder, which select_pins skips.
+    static func clickPin(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        let pins = app.visible.filter { $0.pinned }
+        var flags: NSEvent.ModifierFlags = []
+        if o["shift"] as? Bool == true { flags.insert(.shift) }
+        if o["cmd"] as? Bool == true { flags.insert(.command) }
+        func report() { done(["ok": true, "pins": app.visible.filter { $0.pinned }.count, "marked": pins.indices.filter { app.grid.marked.contains(pins[$0].id) },
+                              "first_responder": String(describing: type(of: w.firstResponder as Any)), "current": app.cur]) }
+        if o["key"] as? String == "delete" {
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
+            w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
+        }
+        guard let i = o["index"] as? Int, let tile = app.grid.subviews.compactMap({ $0 as? PinTile }).first(where: { $0.tabID == (pins.indices.contains(i) ? pins[i].id : nil) }) else { return done(fail("index is not a pinned tile")) }
+        let p = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
+        func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
+        w.sendEvent(d); w.sendEvent(u)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
     }
 
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
