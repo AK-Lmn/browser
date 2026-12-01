@@ -644,6 +644,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, L("menu.back"), #selector(goBack), "[")
         item(tm, L("menu.forward"), #selector(goForward), "]")
         item(tm, L("menu.reload"), #selector(reloadPage), "r")
+        let printItem = tm.addItem(withTitle: L("menu.print"), action: #selector(printPage), keyEquivalent: "p")   // File > Print
+        printItem.target = self; printItem.image = sym("printer", 13, desc: L("menu.print"))
+        let pdfItem = tm.addItem(withTitle: L("menu.save_pdf"), action: #selector(savePageAsPDF), keyEquivalent: "")   // File > Save Page as PDF
+        pdfItem.target = self; pdfItem.image = sym("doc.richtext", 13, desc: L("menu.save_pdf"))
         item(tm, L("menu.engine"), #selector(toggleEngine), "e")
         item(tm, L("menu.stats"), #selector(showStats), "y")
         item(tm, L("menu.block"), #selector(toggleBlocking), "b")
