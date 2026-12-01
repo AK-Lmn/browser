@@ -243,6 +243,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.onDelete = { [weak self] ids in self?.closePinned(ids) }
         table.onDelete = { [weak self] in if let s = self, !s.markedRows.isEmpty { let ids = s.markedRows; s.markedRows = []; s.rowAnchor = nil; s.closePinned(ids) } }
+        table.onPlainClick = { [weak self] r in
+            guard let s = self, s.rows.indices.contains(r), case .tab(let t, _) = s.rows[r] else { return }
+            s.rowAnchor = t.id
+            if !s.markedRows.isEmpty { s.markedRows = []; s.paintRows() }
+        }
         table.onShiftClick = { [weak self] r in
             guard let s = self, s.rows.indices.contains(r), case .tab(let t, _) = s.rows[r] else { return false }
             s.rowShiftSelect(t); return true   // select a range, do not switch tabs

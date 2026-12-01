@@ -201,9 +201,12 @@ extension AgentControl {
     /// Right-click on pinned tile (`kind:"pin"`) or tab row (`kind:"row"`) `index`: asks the view under the pointer for its context menu, like AppKit does,
     /// and returns the item titles. `press` runs the item with that title.
     static func contextMenu(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
-        guard let w = app.window, let i = o["index"] as? Int else { return done(fail("index is required")) }
+        guard let w = app.window else { return done(fail("no window")) }
+        guard let i = o["index"] as? Int else { return done(fail("index must be an integer")) }
+        let kind = o["kind"] as? String ?? "pin"
+        guard kind == "pin" || kind == "row" else { return done(fail("kind must be pin or row")) }
         var view: NSView?, p = NSPoint.zero
-        if o["kind"] as? String == "row" {
+        if kind == "row" {
             let rs: [Int] = app.rows.enumerated().compactMap { if case .tab = $0.element { return $0.offset }; return nil }
             guard rs.indices.contains(i) else { return done(fail("index is not a tab row; there are \(rs.count)")) }
             let r = app.table.rect(ofRow: rs[i]); app.table.scrollRowToVisible(rs[i])

@@ -511,11 +511,15 @@ final class SidebarTable: NSTableView {
     override var acceptsFirstResponder: Bool { true }
     var onDelete: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onPlainClick: ((Int) -> Void)?
     var onShiftClick: ((Int) -> Bool)?   // row clicked with shift held; true when handled (NSTableView never asks shouldSelectRow for a shift-click)
     override func mouseDown(with e: NSEvent) {
         if e.modifierFlags.contains(.shift), e.clickCount < 2 {
             let r = row(at: convert(e.locationInWindow, from: nil))
             if r >= 0, onShiftClick?(r) == true { return }
+        } else {
+            let r = row(at: convert(e.locationInWindow, from: nil))
+            if r >= 0 { onPlainClick?(r) }   // a plain click ends the selection and becomes the new anchor
         }
         super.mouseDown(with: e)
     }
