@@ -739,5 +739,9 @@ enum SelfTest {
         seedPress_tools(app)
         seedAgentControl(app)
         seedAlign(app)
+        seedAlign_sidebar(app)
+        seedAlign_status(app)
+        seedAlign_popovers(app)
+        seedAlign_overlays(app)
     }
 }
