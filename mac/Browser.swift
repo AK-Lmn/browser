@@ -560,11 +560,15 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         default: addTab(url: URL(string: q.isEmpty ? base : base + "?q=" + enc(q)))
         }
     }
+    /// Setup page for the MCP server: the config an agent needs, with the script path resolved from the app bundle
+    /// (engineDir), or a plain note when engine/mcp.ts is not present in this build.
     @objc func showMCP() {
-        let script = URL(fileURLWithPath: (CommandLine.arguments[0] as NSString).deletingLastPathComponent + "/../../../../../engine/mcp.ts").standardized.path
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
-        let cfg = "{\"mcpServers\":{\"browser\":{\"command\":\"bun\",\"args\":[\"\(script)\"]}}}"
-        let h = "<!doctype html><html lang=\"\(Localizer.shared.code)\" dir=\"\(Localizer.shared.isRTL ? "rtl" : "ltr")\"><meta charset=utf-8><body style='font:15px system-ui;margin:2rem;max-width:42rem'><h2>\(esc(L("mcp.title")))</h2><p>\(esc(L("mcp.tools")))</p><p>\(esc(L("mcp.add")))</p><pre dir=\"ltr\" style='background:#8882;padding:1rem;border-radius:8px;white-space:pre-wrap'>\(esc(cfg))</pre><p>\(esc(L("mcp.open_hint"))) <code dir=\"ltr\">flisk-browser://open?url=https%3A%2F%2Fexample.com</code></p>"
+        let found = FileManager.default.fileExists(atPath: engineDir().appendingPathComponent("mcp.ts").path)
+        let body = found
+            ? "<p>\(esc(L("mcp.add")))</p><pre dir=\"ltr\" style='background:#8882;padding:1rem;border-radius:8px;white-space:pre-wrap'>\(esc(mcpConfigJSON()))</pre>"
+            : "<p>\(esc(L("mcp.not_found")))</p>"
+        let h = "<!doctype html><html lang=\"\(Localizer.shared.code)\" dir=\"\(Localizer.shared.isRTL ? "rtl" : "ltr")\"><meta charset=utf-8><body style='font:15px system-ui;margin:2rem;max-width:42rem'><h2>\(esc(L("mcp.title")))</h2><p>\(esc(L("mcp.tools")))</p>\(body)<p>\(esc(L("mcp.open_hint"))) <code dir=\"ltr\">flisk-browser://open?url=https%3A%2F%2Fexample.com</code></p>"
         addTab(url: nil); tab.title = L("mcp.tab_title"); reloadSidebar()
         tab.web.loadHTMLString(h, baseURL: nil)
     }

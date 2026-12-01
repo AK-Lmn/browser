@@ -6,8 +6,7 @@ import Cocoa
 // MARK: today's numbers
 
 struct DayStats {
-    var loads = 0, errors = 0, fast = 0, blocked = 0, msSaved = 0
-    static let msPerBlocked = 50   // an estimate, shown as "estimate" in the UI, never as measured
+    var loads = 0, errors = 0, fast = 0, blocked = 0
 
     static func today(from file: URL, blocked: Int) -> DayStats {
         var s = DayStats()
@@ -21,7 +20,7 @@ struct DayStats {
                 if bad { s.errors += 1 } else if let ms = o["ms"] as? Int, ms < 1000 { s.fast += 1 }
             }
         }
-        s.blocked = blocked; s.msSaved = blocked * msPerBlocked
+        s.blocked = blocked
         return s
     }
 }
@@ -71,6 +70,11 @@ class Pressable: Surface {
         fill = hovering ? hoverFill : rest
         if bounds.contains(convert(e.locationInWindow, from: nil)) { onClick?() }
     }
+    // VoiceOver and the keyboard press a control through this, the same action as a click
+    override func accessibilityPerformPress() -> Bool {
+        guard let c = onClick else { return false }
+        c(); return true
+    }
     override var mouseDownCanMoveWindow: Bool { false }
 }
 
@@ -91,7 +95,8 @@ final class CapsuleBar: NSView {
 }
 
 final class MeterRow: NSView {
-    init(symbol: String, title: String, subtitle: String, value: String, ratio: CGFloat, warn: Bool) {
+    /// `ratio` draws the capsule bar only when `showBar` is true; a count with no real scale shows no bar.
+    init(symbol: String, title: String, subtitle: String, value: String, ratio: CGFloat, warn: Bool, showBar: Bool = true) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         let icon = NSImageView(image: sym(symbol, 17) ?? NSImage()); icon.contentTintColor = Theme.text2
@@ -99,6 +104,7 @@ final class MeterRow: NSView {
         let t = label(title, size: 15, weight: .semibold), s = label(subtitle, size: 12, color: Theme.text2)
         let v = label(value, size: 15, weight: .semibold); v.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold); v.alignment = .right
         let bar = CapsuleBar(); bar.ratio = ratio; bar.color = warn ? Theme.warn : Theme.ok
+        bar.isHidden = !showBar
         bar.translatesAutoresizingMaskIntoConstraints = false
         s.lineBreakMode = .byTruncatingTail
         [icon, t, s, v, bar].forEach(addSubview)
@@ -200,7 +206,7 @@ final class AskComposer: Surface, NSTextViewDelegate {
     var onSend: ((String) -> Void)?
     let text = NSTextView()
     private let scroll = NSScrollView()
-    private let placeholder = label(L("plus.ask_ph", ["host": "chat.flisk.si"]), size: 14, color: Theme.text3)
+    private let placeholder = label(L("plus.ask_ph", ["host": "chat.flisk.si"]), size: 14, color: Theme.text2)
     private let send = Pressable()
     private var arrow: NSImageView!
     private var h: NSLayoutConstraint!
@@ -280,7 +286,6 @@ final class PlusPopover: NSPopover {
     private let ask = AskComposer()
     private let stack = NSStackView()
     private var blockSwitch: NSSwitch?
-    private lazy var modelPop = ModelPopover(app: app)
 
     init(app: App) {
         self.app = app
@@ -334,11 +339,10 @@ final class PlusPopover: NSPopover {
         full(head)
         let fastRatio = d.loads == 0 ? 0 : CGFloat(d.fast) / CGFloat(d.loads)
         full(MeterRow(symbol: "arrow.down.circle", title: L("plus.loads"), subtitle: L("plus.loads_sub", ["pages": d.loads, "errors": d.errors]), value: "\(d.loads)", ratio: fastRatio, warn: d.errors > 0 && fastRatio < 0.5))
-        full(MeterRow(symbol: "shield.lefthalf.filled", title: L("plus.trackers"),
-                      subtitle: blocking ? L("plus.trackers_sub", ["n": App.trackerDomains.count]) : L("plus.trackers_off"),
-                      value: blocking ? "\(d.blocked)" : L("plus.off"), ratio: blocking ? CGFloat(d.blocked) / CGFloat(max(d.blocked, 50)) : 0, warn: !blocking))
-        let t = d.msSaved >= 1000 ? String(format: "%.1f s", Double(d.msSaved) / 1000) : "\(d.msSaved) ms"
-        full(MeterRow(symbol: "bolt", title: L("plus.saved"), subtitle: L("plus.saved_sub", ["ms": DayStats.msPerBlocked]), value: t, ratio: min(1, CGFloat(d.msSaved) / 5000), warn: false))
+        // The count is requests to tracker domains that pages tried to make: WebKit does not report what it blocked.
+        full(MeterRow(symbol: "shield.lefthalf.filled", title: L("plus.trackers_seen"),
+                      subtitle: blocking ? L("plus.trackers_seen_sub", ["n": App.trackerDomains.count]) : L("plus.trackers_off"),
+                      value: blocking ? "\(d.blocked)" : L("plus.off"), ratio: 0, warn: !blocking, showBar: false))
 
         // B: chips (2x2 so labels never clip)
         let r1 = NSStackView(views: [chip("magnifyingglass", L("chip.search"), "https://search.flisk.si/"), chip("map", L("chip.maps"), "https://maps.flisk.si/"),
@@ -348,21 +352,18 @@ final class PlusPopover: NSPopover {
                                         let q = s.ask.string; s.ask.clear(); s.performClose(nil); s.app.openChip("site", q) }])
         for r in [r1] { r.distribution = .fillEqually; r.spacing = 6; r.translatesAutoresizingMaskIntoConstraints = false; full(r) }
 
-        // C: rows
+        // C: rows. Each row does one thing; rows that had no working target were removed.
         let sw = NSSwitch(); sw.state = blocking ? .on : .off; sw.target = self; sw.action = #selector(flip(_:)); blockSwitch = sw
-        full(ListRow(symbol: "puzzlepiece.extension", title: L("plus.mcp"), subtitle: L("plus.mcp_sub"), trailing: nil) { [weak self] in
+        full(ListRow(symbol: "puzzlepiece.extension", title: L("plus.mcp_setup"), subtitle: L("plus.mcp_setup_sub"), trailing: nil) { [weak self] in
             self?.performClose(nil); self?.app.showMCP() })
         full(ListRow(symbol: "shield", title: L("plus.block"), subtitle: blocking ? L("plus.block_on", ["n": App.trackerDomains.count]) : L("plus.block_off"), trailing: sw, keycaps: ["\u{2318}", "B"]) { [weak self] in
             self?.flip(nil) })
         full(ListRow(symbol: "chart.bar", title: L("plus.stats"), subtitle: L("plus.stats_sub"), trailing: nil, keycaps: ["\u{2318}", "Y"]) { [weak self] in
             self?.performClose(nil); self?.app.showStats() })
 
-        full(ListRow(symbol: "paperclip", title: L("plus.attach"), subtitle: L("plus.attach_sub"), trailing: nil) { [weak self] in
+        // Opens the chosen files as tabs; they are not attached to a chat request.
+        full(ListRow(symbol: "paperclip", title: L("plus.open_files"), subtitle: L("plus.open_files_sub"), trailing: nil) { [weak self] in
             self?.performClose(nil); self?.attachFiles() })
-        full(ListRow(symbol: "puzzlepiece", title: L("plus.plugins"), subtitle: L("plus.plugins_sub"), trailing: nil) { [weak self] in
-            self?.performClose(nil); self?.app.showMCP() })
-        full(ListRow(symbol: "link", title: L("plus.connectors"), subtitle: L("plus.connectors_sub"), trailing: nil) { [weak self] in
-            self?.performClose(nil); self?.app.openChip("https://chat.flisk.si/", "") })
 
         // D: strip
         let strip = NSStackView(); strip.distribution = .fillEqually; strip.spacing = 6; strip.translatesAutoresizingMaskIntoConstraints = false
@@ -382,28 +383,11 @@ final class PlusPopover: NSPopover {
             p.setAccessibilityRole(.button); p.setAccessibilityLabel(title); p.toolTip = title
             return p
         }
-        let bottom = NSStackView(); bottom.distribution = .fillEqually; bottom.spacing = 6; bottom.translatesAutoresizingMaskIntoConstraints = false
-        bottom.addArrangedSubview(tile("mic", L("plus.dictate"), caption: true) { [weak self] in
-            self?.performClose(nil); NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil) })
-        bottom.addArrangedSubview(tile("desktopcomputer", L("plus.computers"), caption: true) { [weak self] in
-            self?.performClose(nil); self?.app.openChip("https://chat.flisk.si/", "") })
-        var modelTile: Pressable!
-        modelTile = tile("cpu", L("plus.model"), caption: true) { [weak self] in
-            guard let s = self else { return }; s.modelPop.reload(); s.modelPop.show(relativeTo: modelTile.bounds, of: modelTile, preferredEdge: .maxY) }
-        bottom.addArrangedSubview(modelTile)
-        full(bottom)
         let pinned = app.tabs.indices.contains(app.cur) && app.tab.pinned
         strip.addArrangedSubview(tile("chart.bar.doc.horizontal", L("tip.stats")) { [weak self] in self?.performClose(nil); self?.app.showStats() })
         strip.addArrangedSubview(tile(pinned ? "pin.slash" : "pin", L("tip.pin")) { [weak self] in self?.performClose(nil); self?.app.togglePin() })
         strip.addArrangedSubview(tile(app.bunMode ? "bolt.horizontal.fill" : "bolt.horizontal", app.bunMode ? L("tip.engine_auto") : L("tip.engine_webkit")) { [weak self] in self?.performClose(nil); self?.app.toggleEngine() })
-        let badge = Surface(); badge.radius = 11; badge.fill = dyn(0x000000, 0xFFFFFF, a: 0.10)
-        let bl = label(L("plus.no_account"), size: 11, weight: .semibold, color: Theme.text2)
-        badge.addSubview(bl)
-        NSLayoutConstraint.activate([badge.heightAnchor.constraint(equalToConstant: 22), bl.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
-            bl.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 10), bl.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -10)])
         full(strip)
-        stack.addArrangedSubview(badge)
-        badge.setAccessibilityLabel(L("plus.no_account_ax"))
 
         // E: composer
         full(ask)
@@ -412,7 +396,11 @@ final class PlusPopover: NSPopover {
         contentSize = stack.superview!.fittingSize
     }
 
+    /// Self-test seam: when set, the open-files row opens these URLs instead of showing the modal file panel.
+    static var testURLs: [URL]?
+
     private func attachFiles() {
+        if let urls = PlusPopover.testURLs { urls.forEach { app.addTab(url: $0) }; return }
         let o = NSOpenPanel(); o.allowsMultipleSelection = true; o.canChooseDirectories = false
         guard o.runModal() == .OK else { return }
         o.urls.forEach { app.addTab(url: $0) }
@@ -424,42 +412,3 @@ final class PlusPopover: NSPopover {
     }
 }
 
-// MARK: AI model picker
-
-/// Choices: the two local engines (Bun reader, WebKit) and the chat.flisk.si models. The chat choice is only remembered.
-final class ModelPopover: NSPopover {
-    unowned let app: App
-    static let chatModels = ["Mistral Small 3.1", "Llama 3.1 8B"]
-    private let stack = NSStackView()
-    init(app: App) {
-        self.app = app
-        super.init()
-        behavior = .transient; animates = !reduceMotion
-        let host = NSVisualEffectView(); host.material = .popover; host.blendingMode = .behindWindow; host.state = .active
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 2
-        stack.translatesAutoresizingMaskIntoConstraints = false; host.addSubview(stack)
-        NSLayoutConstraint.activate([
-            host.widthAnchor.constraint(equalToConstant: 280),
-            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 10), stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -10),
-            stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 10), stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -10),
-        ])
-        let vc = NSViewController(); vc.view = host; contentViewController = vc
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func reload() {
-        stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-        let chosen = UserDefaults.standard.string(forKey: "plus.model") ?? ""
-        func add(_ symbol: String, _ title: String, _ sub: String, on: Bool, _ f: @escaping () -> Void) {
-            let tick = NSImageView(image: sym("checkmark", 13, .semibold) ?? NSImage()); tick.contentTintColor = Theme.text2
-            let r = ListRow(symbol: symbol, title: title, subtitle: sub, trailing: on ? tick : nil) { [weak self] in self?.performClose(nil); f() }
-            stack.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-        add("bolt.horizontal.fill", L("plus.model_bun"), L("plus.model_bun_sub"), on: app.bunMode) { [app] in if !app.bunMode { app.toggleEngine() } }
-        add("safari", L("plus.model_webkit"), L("plus.model_webkit_sub"), on: !app.bunMode) { [app] in if app.bunMode { app.toggleEngine() } }
-        for m in ModelPopover.chatModels {
-            add("sparkles", m, "chat.flisk.si", on: chosen == m) { UserDefaults.standard.set(m, forKey: "plus.model") }
-        }
-        contentSize = stack.superview!.fittingSize
-    }
-}

@@ -335,6 +335,125 @@ enum SelfTest {
                  : .fail("nav rows \(titles), pages \(pages)"))
         }
 
+        // quick panel ("+"): each control does what its label says, or is not there. withPlus opens the panel; the
+        // checks find a control by its label and press it through accessibilityPerformPress (the VoiceOver path).
+        func plusControls(_ app: App) -> [Pressable] {
+            func walk(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(walk) }
+            guard let root = app.plus.contentViewController?.view else { return [] }
+            return walk(root).compactMap { $0 as? Pressable }
+        }
+        func plusText(_ app: App) -> [NSTextField] {
+            func walk(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(walk) }
+            guard let root = app.plus.contentViewController?.view else { return [] }
+            return walk(root).compactMap { $0 as? NSTextField }
+        }
+        func withPlus(_ app: App, _ done: @escaping Done, _ body: @escaping (App, @escaping Done) -> Void) {
+            guard let button = allViews(app).compactMap({ $0 as? NSButton }).first(where: { $0.action == #selector(App.togglePlus) }) else {
+                return done(.fail("quick panel button not on screen"))
+            }
+            if app.plus.isShown { app.plus.performClose(nil) }
+            button.performClick(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard app.plus.isShown else { return done(.fail("quick panel did not open")) }
+                body(app, done)
+            }
+        }
+        func pressPlus(_ app: App, _ label: String) -> Bool {
+            guard let p = plusControls(app).first(where: { $0.accessibilityLabel() == label }) else { return false }
+            return p.accessibilityPerformPress()
+        }
+
+        register("plus-panel-controls-exact") { app, done in
+            withPlus(app, done) { app, done in
+                // exactly the controls that work: no plugins, connectors, dictate, computers, model or account rows
+                let want = Set([L("chip.search"), L("chip.maps"), L("chip.weather"), L("chip.website"), L("plus.mcp_setup"), L("plus.block"),
+                                L("plus.stats"), L("plus.open_files"), L("tip.stats"), L("tip.pin"), L("tip.send"),
+                                app.bunMode ? L("tip.engine_auto") : L("tip.engine_webkit")])
+                let got = Set(plusControls(app).compactMap { $0.accessibilityLabel() })
+                app.plus.performClose(nil)
+                done(got == want ? .pass("\(got.count) controls, each one wired")
+                     : .fail("extra \(got.subtracting(want).sorted()), missing \(want.subtracting(got).sorted())"))
+            }
+        }
+
+        register("plus-trackers-row-counts-requests") { app, done in
+            withPlus(app, done) { app, done in
+                // the count is requests seen, not blocked: the row is relabelled and draws no bar scaled to nothing
+                let title = plusText(app).first { $0.stringValue == L("plus.trackers_seen") }
+                app.plus.performClose(nil)
+                guard let row = title?.superview else { return done(.fail("'Tracker requests seen' row not in the panel")) }
+                let bars = row.subviews.compactMap { $0 as? CapsuleBar }
+                done(!bars.isEmpty && bars.allSatisfy { $0.isHidden }
+                     ? .pass("requests-seen row, bar hidden")
+                     : .fail("row missing or still draws a bar (\(bars.count) bar views)"))
+            }
+        }
+
+        register("plus-time-saved-removed") { app, done in
+            withPlus(app, done) { app, done in
+                // the time-saved figure was an invented 50 ms per block: no value shaped like "N ms" or "N s" remains
+                let timeLike = plusText(app).map { $0.stringValue }.filter { $0.range(of: #"^[\d.,]+ (ms|s)$"#, options: .regularExpression) != nil }
+                app.plus.performClose(nil)
+                done(timeLike.isEmpty ? .pass("no time-saved value in the panel") : .fail("time-like values: \(timeLike)"))
+            }
+        }
+
+        register("plus-no-account-badge-gone") { app, done in
+            withPlus(app, done) { app, done in
+                let texts = plusText(app).map { $0.stringValue }
+                app.plus.performClose(nil)
+                done(!texts.contains("No account") ? .pass("no account badge in the panel") : .fail("account badge still shown"))
+            }
+        }
+
+        register("plus-chip-maps-opens-maps") { app, done in
+            withPlus(app, done) { app, done in
+                let before = app.tabs.count
+                let pressed = pressPlus(app, L("chip.maps"))
+                expect(within: 5, { address(app, app.tab).hasPrefix("https://maps.flisk.si/") },
+                       pass: "current tab is \(address(app, app.tab))",
+                       fail: "pressed \(pressed), address \(address(app, app.tab)), tabs \(before) -> \(app.tabs.count)", done)
+            }
+        }
+
+        register("plus-mcp-setup-row-opens-config") { app, done in
+            withPlus(app, done) { app, done in
+                let script = engineDir().appendingPathComponent("mcp.ts").path
+                let pressed = pressPlus(app, L("plus.mcp_setup"))
+                expect(within: 5, { app.tab.title == L("mcp.tab_title") && FileManager.default.fileExists(atPath: script) },
+                       pass: "setup page open, engine script at \(script)",
+                       fail: "pressed \(pressed), tab title '\(app.tab.title)', engine script present: \(FileManager.default.fileExists(atPath: script))", done)
+            }
+        }
+
+        register("plus-open-files-opens-chosen") { app, done in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-open-files.txt")
+            try? "selftest".write(to: file, atomically: true, encoding: .utf8)
+            PlusPopover.testURLs = [file]   // the row would show the modal file panel; the seam answers with this file
+            withPlus(app, done) { app, done in
+                let before = app.tabs.count
+                let pressed = pressPlus(app, L("plus.open_files"))
+                PlusPopover.testURLs = nil
+                expect(within: 3, { app.tabs.count == before + 1 && app.tabs.contains { address(app, $0).hasSuffix(file.lastPathComponent) } },
+                       pass: "chosen file opened in a new tab",
+                       fail: "pressed \(pressed), tabs \(before) -> \(app.tabs.count)", done)
+            }
+        }
+
+        register("plus-block-row-toggles-blocking") { app, done in
+            withPlus(app, done) { app, done in
+                let before = app.blocking
+                let pressed = pressPlus(app, L("plus.block"))
+                expect(within: 3, { app.blocking != before },
+                       pass: "tracker blocking \(before) -> \(app.blocking)",
+                       fail: "pressed \(pressed), blocking stayed \(before)") { o in
+                    if app.blocking != before { app.toggleBlocking() }   // put the user's setting back
+                    app.plus.performClose(nil)
+                    done(o)
+                }
+            }
+        }
+
         // one check per layout key (cmd+opt+A..L): the menu item for it must carry the key, perform it, and store it
         for (n, id) in LayoutID.allCases.enumerated() {
             register("layout-key-\(id.key.lowercased())") { app, done in
