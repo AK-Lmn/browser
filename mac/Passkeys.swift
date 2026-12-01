@@ -29,7 +29,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         function wrap(n){var o=navigator.credentials[n];if(!o)return;
         navigator.credentials[n]=function(opt){var t=Date.now(),p=o.apply(this,arguments);
         if(!opt||!opt.publicKey||opt.mediation==='conditional')return p;
-        return p.catch(function(e){var nm=e&&e.name,d=Date.now()-t;
+        return p.catch(function(e){var nm=e&&e.name,d=Date.now()-t;if(/focus/i.test(String(e&&e.message)))throw e;
         var bad=nm!=='AbortError'&&(!E||nm==='SecurityError'||nm==='NotSupportedError'||(nm==='NotAllowedError'&&d<300));
         if(bad){try{webkit.messageHandlers.\(name).postMessage({host:location.host,op:n,err:String(nm)})}catch(_){}}
         throw e})}}
