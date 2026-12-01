@@ -239,7 +239,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         grid.translatesAutoresizingMaskIntoConstraints = false
-        sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .separator
+        // a custom box filled with the separator colour: it has no intrinsic height, so the 1 pt constraint below sets it
+        sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .custom; sep1.borderWidth = 0
+        sep1.fillColor = .separatorColor; sep1.contentViewMargins = .zero
 
         let col = NSTableColumn(identifier: .init("t")); col.resizingMask = .autoresizingMask
         table.addTableColumn(col); table.headerView = nil
@@ -292,6 +294,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             grid.leadingAnchor.constraint(equalTo: side.leadingAnchor), grid.trailingAnchor.constraint(equalTo: side.trailingAnchor), gridH,
             sep1.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
             sep1.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 9), sep1.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -9),
+            sep1.heightAnchor.constraint(equalToConstant: 1),   // a 1 pt hairline, as the split row divider; NSBox separators otherwise size to 5 pt
             scrollTop,
             scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -4),
