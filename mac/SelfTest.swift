@@ -365,6 +365,21 @@ enum SelfTest {
                  : .fail("after click 1 expanded=\(afterOne), after click 2 expanded=\(afterTwo)"))
         }
 
+        register("space-menu-new-folder-leaves-open-tab") { app, done in
+            // the Space menu's New Folder makes an empty folder in the current space and does not move the open tab into it
+            let before = app.folders.count
+            let tabFolder = app.tab.folder
+            app.spaceNewFolder(NSMenuItem())
+            let added = app.folders.count == before + 1 ? app.folders.last : nil
+            let inSpace = added?.space == app.curSpace.id
+            let tabKept = app.tab.folder == tabFolder
+            if let f = added { app.folders.removeAll { $0 === f } }
+            app.reloadSidebar(); app.save()
+            done(added != nil && inSpace && tabKept
+                 ? .pass("new folder in the current space; the open tab stayed where it was")
+                 : .fail("added=\(added != nil), inSpace=\(inSpace), tabFolderKept=\(tabKept)"))
+        }
+
         register("nav-rows-only-real-pages") { app, done in
             // Scheduled and Connectors were rows that opened the chat home: they were removed, not kept as mocks
             let titles = NavKind.allCases.map { $0.titleKey }

@@ -922,6 +922,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     @objc func menuNewFolder(_ s: NSMenuItem) { newFolder(with: tabFrom(s)) }
     @objc func newFolderCmd() { newFolder(with: tab) }
+    @objc func spaceNewFolder(_ s: NSMenuItem) { newFolder(with: nil) }
     func newFolder(with t: Tab?) {
         let f = Folder(name: L("folder.new"), expanded: true, space: curSpace.id)
         folders.append(f)
@@ -996,7 +997,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let ci = NSMenuItem(title: L("space.colour"), action: nil, keyEquivalent: ""); let cm = NSMenu()
         for c in SpaceColor.palette { let i = add(L("color." + c.name), #selector(setSpaceColor(_:)), to: cm); i.representedObject = c.name; i.state = c.name == curSpace.colorName ? .on : .off }
         ci.submenu = cm; m.addItem(ci)
-        _ = add(L("menu.new_folder"), #selector(newFolderCmd))
+        _ = add(L("menu.new_folder"), #selector(spaceNewFolder(_:)))
         m.addItem(.separator())
         let d = add(L("space.delete"), #selector(deleteSpace)); d.isEnabled = spaces.count > 1
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height), in: b)
