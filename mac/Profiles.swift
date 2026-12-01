@@ -151,6 +151,7 @@ extension App {
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         passkeys.install(in: c.userContentController)
+        if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
 

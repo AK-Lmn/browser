@@ -198,7 +198,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: launch / UI
-    func applicationDidFinishLaunching(_ n: Notification) { startWindow() }
+    func applicationDidFinishLaunching(_ n: Notification) { startWindow(); AgentControl.shared.startIfRequested() }
     /// Builds the window. The main window and each private window run this same setup.
     func startWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
@@ -703,6 +703,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.profiles"), #selector(showProfileMenu), "p", [.command, .option])
         item(tlm, L("menu.language"), #selector(showLanguage), "")
         item(tlm, L("menu.welcome"), #selector(showWelcome), "")
+        let acItem = NSMenuItem(title: L("menu.agent_control"), action: isPrivate ? nil : #selector(toggleAgentControl), keyEquivalent: ""); acItem.target = self
+        acItem.state = AgentControl.shared.isOn ? .on : .off; tlm.addItem(acItem)   // off by default; see AgentControl.swift
         let spItem = NSMenuItem(title: L("menu.space"), action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: L("menu.space")); spItem.submenu = sm
         item(sm, L("menu.new_space"), #selector(newSpace), "n", [.command, .option])
         item(sm, L("menu.next_space"), #selector(nextSpace), "\t", [.control])

@@ -734,5 +734,6 @@ enum SelfTest {
         seedPress_status(app)
         seedPress_toolbar(app)
         seedPress_tools(app)
+        seedAgentControl(app)
     }
 }
