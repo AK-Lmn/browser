@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "hr",
+  "name": "Croatian",
+  "native": "hrvatski",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Croatian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ručak",
  "auto.slot.morning": "jutro",

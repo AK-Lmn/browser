@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ps",
+  "name": "Pashto",
+  "native": "پښتو",
+  "rtl": true,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Pashto"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ډوډۍ",
  "auto.slot.morning": "سهار",

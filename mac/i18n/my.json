@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "my",
+  "name": "Burmese",
+  "native": "မြန်မာ",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Burmese"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "နေ့လည်စာ",
  "auto.slot.morning": "မနက်",

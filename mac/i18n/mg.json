@@ -1,5 +1,15 @@
 {
- "_meta": {"machine_translated": true, "language": "Malagasy"},
+ "_meta": {
+  "code": "mg",
+  "name": "Malagasy",
+  "native": "Malagasy",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
+  "machine_translated": true,
+  "reviewed_by": null,
+  "source": "claude-2026-12"
+ },
  "auto.slot.lunch": "antoandro",
  "auto.slot.morning": "maraina",
  "auto.slot.night": "hariva",

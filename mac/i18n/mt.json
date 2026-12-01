@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "mt",
+  "name": "Maltese",
+  "native": "Malti",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Maltese"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ġranet nofsinhar",
  "auto.slot.morning": "filgħodu",

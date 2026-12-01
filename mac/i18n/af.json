@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "af",
+  "name": "Afrikaans",
+  "native": "Afrikaans",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Afrikaans"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "middagete",
  "auto.slot.morning": "oggend",

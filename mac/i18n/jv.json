@@ -1,5 +1,15 @@
 {
- "_meta": {"machine_translated": true, "language": "Javanese"},
+ "_meta": {
+  "code": "jv",
+  "name": "Javanese",
+  "native": "Basa Jawa",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
+  "machine_translated": true,
+  "reviewed_by": null,
+  "source": "claude-2026-12"
+ },
  "auto.slot.lunch": "awan",
  "auto.slot.morning": "esuk",
  "auto.slot.night": "sore",

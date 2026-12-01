@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ig",
+  "name": "Igbo",
+  "native": "Igbo",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Igbo"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "nri ehihie",
  "auto.slot.morning": "ụtụtụ",

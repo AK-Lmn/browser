@@ -338,8 +338,11 @@ final class LayoutCard: Surface {
         let thumb = LayoutThumb(s)
         let badge = Keycap(s.id.shortcut, size: 13, h: 24)
         badge.translatesAutoresizingMaskIntoConstraints = false
+        // titles and blurbs wrap to two lines instead of being cut off (long translations, "Browser + Terminal + Chat")
         let t = label(s.title, size: 13, weight: .semibold); t.alignment = .center
+        t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 2; t.preferredMaxLayoutWidth = 144; t.cell?.truncatesLastVisibleLine = true
         let b = label(s.blurb, size: 11, color: Theme.text2); b.alignment = .center
+        b.lineBreakMode = .byWordWrapping; b.maximumNumberOfLines = 2; b.preferredMaxLayoutWidth = 144; b.cell?.truncatesLastVisibleLine = true
         [thumb, badge, t, b].forEach(addSubview)
         NSLayoutConstraint.activate([
             thumb.topAnchor.constraint(equalTo: topAnchor, constant: 12), thumb.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -347,7 +350,7 @@ final class LayoutCard: Surface {
             badge.topAnchor.constraint(equalTo: thumb.bottomAnchor, constant: 8), badge.centerXAnchor.constraint(equalTo: centerXAnchor),
             t.topAnchor.constraint(equalTo: badge.bottomAnchor, constant: 6), t.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6), t.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             b.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 1), b.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6), b.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            widthAnchor.constraint(equalToConstant: 156), heightAnchor.constraint(equalToConstant: 170),
+            widthAnchor.constraint(equalToConstant: 156), heightAnchor.constraint(equalToConstant: 198),
         ])
         setAccessibilityRole(.button); setAccessibilityLabel(L("layout.card_ax", ["id": s.id.key, "title": s.title]))
     }
@@ -398,7 +401,7 @@ final class LayoutChooser: Surface {
         addSubview(card); card.addSubview(body); card.addSubview(ring)
         NSLayoutConstraint.activate([
             card.centerXAnchor.constraint(equalTo: centerXAnchor), card.centerYAnchor.constraint(equalTo: centerYAnchor),
-            card.widthAnchor.constraint(equalToConstant: 900), card.heightAnchor.constraint(equalToConstant: 540),
+            card.widthAnchor.constraint(equalToConstant: 900), card.heightAnchor.constraint(equalToConstant: 568),
         ])
         for v in [body, ring] { NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: card.leadingAnchor), v.trailingAnchor.constraint(equalTo: card.trailingAnchor),
                                                               v.topAnchor.constraint(equalTo: card.topAnchor), v.bottomAnchor.constraint(equalTo: card.bottomAnchor)]) }
@@ -420,7 +423,7 @@ final class LayoutChooser: Surface {
             let col = i % LayoutChooser.cols, row = i / LayoutChooser.cols
             NSLayoutConstraint.activate([
                 c.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 28 + CGFloat(col) * (156 + gx)),
-                c.topAnchor.constraint(equalTo: body.topAnchor, constant: 88 + CGFloat(row) * (170 + gy)),
+                c.topAnchor.constraint(equalTo: body.topAnchor, constant: 88 + CGFloat(row) * (198 + gy)),
             ])
         }
         let check = NSButton(checkboxWithTitle: L("layout.every_launch"), target: self, action: #selector(toggleLaunch(_:)))

@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ku",
+  "name": "Kurdish (Kurmanji)",
+  "native": "Kurdî",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Kurdish (Kurmanji)"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "nîvro",
  "auto.slot.morning": "sibê",

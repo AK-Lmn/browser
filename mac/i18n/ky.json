@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ky",
+  "name": "Kyrgyz",
+  "native": "кыргызча",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Kyrgyz"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "түшкү тамак",
  "auto.slot.morning": "эртең менен",

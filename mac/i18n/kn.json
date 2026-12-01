@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "kn",
+  "name": "Kannada",
+  "native": "ಕನ್ನಡ",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Kannada"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ಮಧ್ಯಾಹ್ನ",
  "auto.slot.morning": "ಬೆಳಿಗ್ಗೆ",

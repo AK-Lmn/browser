@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "gd",
+  "name": "Scottish Gaelic",
+  "native": "Gàidhlig",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Scottish Gaelic"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "àm lòin",
  "auto.slot.morning": "madainn",

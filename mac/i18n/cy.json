@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "cy",
+  "name": "Welsh",
+  "native": "Cymraeg",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Welsh"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "cinio",
  "auto.slot.morning": "bore",

@@ -1,5 +1,15 @@
 {
- "_meta": {"machine_translated": true, "language": "Sesotho"},
+ "_meta": {
+  "code": "st",
+  "name": "Sesotho",
+  "native": "Sesotho",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
+  "machine_translated": true,
+  "reviewed_by": null,
+  "source": "claude-2026-12"
+ },
  "auto.slot.lunch": "motsheare",
  "auto.slot.morning": "hoseng",
  "auto.slot.night": "mantsiboea",

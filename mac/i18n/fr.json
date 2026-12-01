@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "fr",
+  "name": "French",
+  "native": "français",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "French"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "déjeuner",
  "auto.slot.morning": "matin",

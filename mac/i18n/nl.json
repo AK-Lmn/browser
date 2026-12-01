@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "nl",
+  "name": "Dutch",
+  "native": "Nederlands",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Dutch"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "lunch",
  "auto.slot.morning": "ochtend",

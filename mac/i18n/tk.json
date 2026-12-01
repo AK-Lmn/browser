@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "tk",
+  "name": "Turkmen",
+  "native": "Türkmençe",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Turkmen"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "günortan",
  "auto.slot.morning": "irden",

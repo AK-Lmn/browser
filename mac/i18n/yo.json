@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "yo",
+  "name": "Yoruba",
+  "native": "Yorùbá",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Yoruba"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ọ̀sán",
  "auto.slot.morning": "àárọ̀",

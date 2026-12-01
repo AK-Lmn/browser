@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "gu",
+  "name": "Gujarati",
+  "native": "ગુજરાતી",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Gujarati"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "બપોર",
  "auto.slot.morning": "સવાર",

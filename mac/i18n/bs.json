@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "bs",
+  "name": "Bosnian",
+  "native": "bosanski",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Bosnian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ručak",
  "auto.slot.morning": "jutro",

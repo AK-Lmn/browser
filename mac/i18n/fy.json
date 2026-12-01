@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "fy",
+  "name": "Western Frisian",
+  "native": "Frysk",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Western Frisian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "middei",
  "auto.slot.morning": "moarn",

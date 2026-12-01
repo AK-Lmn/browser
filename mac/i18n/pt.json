@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "pt",
+  "name": "Portuguese",
+  "native": "português",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Portuguese"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "almoço",
  "auto.slot.morning": "manhã",

@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "zh-Hans",
+  "name": "Chinese (Simplified)",
+  "native": "简体中文",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Chinese (Simplified)"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "午餐",
  "auto.slot.morning": "早晨",
@@ -477,5 +484,10 @@
  "upd.up_to_date": "已是最新",
  "upd.update_available": "有可用更新",
  "url.placeholder": "搜索或输入网址",
- "win.error": "错误"
+ "win.error": "错误",
+ "lang.translate_offer": "{requested} 暂无翻译。这台 Mac 可以在本机翻译界面。",
+ "lang.translate_offer_dl": "{requested} 暂无翻译。macOS 下载语言包后，这台 Mac 就可以翻译界面。",
+ "lang.translate_action": "在这台 Mac 上翻译界面",
+ "lang.translating": "正在这台 Mac 上将界面翻译为 {requested}...",
+ "lang.translate_failed": "无法将界面翻译为 {requested}。仍显示之前的语言。"
 }

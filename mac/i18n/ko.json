@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ko",
+  "name": "Korean",
+  "native": "한국어",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Korean"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "점심",
  "auto.slot.morning": "아침",

@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "uk",
+  "name": "Ukrainian",
+  "native": "українська",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Ukrainian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "обід",
  "auto.slot.morning": "ранок",
@@ -477,5 +484,10 @@
  "upd.up_to_date": "Актуально",
  "upd.update_available": "Є оновлення",
  "url.placeholder": "Пошук або введіть URL",
- "win.error": "помилка"
+ "win.error": "помилка",
+ "lang.translate_offer": "Для мови «{requested}» ще немає перекладу. Цей Mac може перекласти інтерфейс на пристрої.",
+ "lang.translate_offer_dl": "Для мови «{requested}» ще немає перекладу. Цей Mac зможе перекласти інтерфейс, коли macOS завантажить мовний пакет.",
+ "lang.translate_action": "Перекласти інтерфейс на цьому Mac",
+ "lang.translating": "Переклад інтерфейсу мовою «{requested}» на цьому Mac...",
+ "lang.translate_failed": "Не вдалося перекласти інтерфейс мовою «{requested}». Показано попередню мову."
 }

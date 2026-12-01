@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "kk",
+  "name": "Kazakh",
+  "native": "қазақ тілі",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Kazakh"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "түскі ас",
  "auto.slot.morning": "таң",

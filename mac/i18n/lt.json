@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "lt",
+  "name": "Lithuanian",
+  "native": "lietuvių",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Lithuanian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "pietūs",
  "auto.slot.morning": "rytas",

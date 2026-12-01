@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "pl",
+  "name": "Polish",
+  "native": "polski",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Polish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "obiad",
  "auto.slot.morning": "rano",

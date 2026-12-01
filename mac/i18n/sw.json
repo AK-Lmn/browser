@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "sw",
+  "name": "Swahili",
+  "native": "Kiswahili",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Swahili"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "chakula cha mchana",
  "auto.slot.morning": "asubuhi",

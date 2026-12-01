@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "si",
+  "name": "Sinhala",
+  "native": "සිංහල",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Sinhala"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "දිවා",
  "auto.slot.morning": "උදේ",

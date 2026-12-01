@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "id",
+  "name": "Indonesian",
+  "native": "Bahasa Indonesia",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Indonesian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "makan siang",
  "auto.slot.morning": "pagi",

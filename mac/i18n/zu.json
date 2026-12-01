@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "zu",
+  "name": "Zulu",
+  "native": "isiZulu",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Zulu"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "emini",
  "auto.slot.morning": "ekuseni",

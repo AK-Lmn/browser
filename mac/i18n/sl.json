@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "sl",
+  "name": "Slovenian",
+  "native": "slovenščina",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Slovenian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "kosilo",
  "auto.slot.morning": "jutro",

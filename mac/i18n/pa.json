@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "pa",
+  "name": "Punjabi",
+  "native": "ਪੰਜਾਬੀ",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Punjabi"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ਦੁਪਹਿਰ",
  "auto.slot.morning": "ਸਵੇਰ",

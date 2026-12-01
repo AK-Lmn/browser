@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ja",
+  "name": "Japanese",
+  "native": "日本語",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Japanese"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "昼",
  "auto.slot.morning": "朝",
@@ -477,5 +484,10 @@
  "upd.up_to_date": "最新です",
  "upd.update_available": "アップデートあり",
  "url.placeholder": "検索またはURLを入力",
- "win.error": "エラー"
+ "win.error": "エラー",
+ "lang.translate_offer": "{requested} の翻訳はまだありません。この Mac でインターフェースをデバイス上で翻訳できます。",
+ "lang.translate_offer_dl": "{requested} の翻訳はまだありません。macOS が言語パックをダウンロードすると、この Mac でインターフェースを翻訳できます。",
+ "lang.translate_action": "この Mac でインターフェースを翻訳",
+ "lang.translating": "この Mac でインターフェースを {requested} に翻訳しています...",
+ "lang.translate_failed": "インターフェースを {requested} に翻訳できませんでした。前の言語を表示しています。"
 }

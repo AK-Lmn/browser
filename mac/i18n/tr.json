@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "tr",
+  "name": "Turkish",
+  "native": "Türkçe",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Turkish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "öğle",
  "auto.slot.morning": "sabah",

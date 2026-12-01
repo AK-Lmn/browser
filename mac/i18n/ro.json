@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ro",
+  "name": "Romanian",
+  "native": "română",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Romanian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "prânz",
  "auto.slot.morning": "dimineață",

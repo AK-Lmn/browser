@@ -1,5 +1,15 @@
 {
- "_meta": {"machine_translated": true, "language": "Shona"},
+ "_meta": {
+  "code": "sn",
+  "name": "Shona",
+  "native": "chiShona",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
+  "machine_translated": true,
+  "reviewed_by": null,
+  "source": "claude-2026-12"
+ },
  "auto.slot.lunch": "masikati",
  "auto.slot.morning": "mangwanani",
  "auto.slot.night": "manheru",

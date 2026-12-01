@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "hu",
+  "name": "Hungarian",
+  "native": "magyar",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Hungarian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ebéd",
  "auto.slot.morning": "reggel",

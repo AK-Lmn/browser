@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "eu",
+  "name": "Basque",
+  "native": "euskara",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Basque"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "bazkaria",
  "auto.slot.morning": "goiza",

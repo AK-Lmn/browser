@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "fa",
+  "name": "Persian",
+  "native": "فارسی",
+  "rtl": true,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Persian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ناهار",
  "auto.slot.morning": "صبح",

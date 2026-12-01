@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "am",
+  "name": "Amharic",
+  "native": "አማርኛ",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Amharic"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ምሳ",
  "auto.slot.morning": "ጠዋት",

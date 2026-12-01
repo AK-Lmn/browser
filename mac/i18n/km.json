@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "km",
+  "name": "Khmer",
+  "native": "ខ្មែរ",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Khmer"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "អាហារថ្ងៃត្រង់",
  "auto.slot.morning": "ព្រឹក",

@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "hi",
+  "name": "Hindi",
+  "native": "हिन्दी",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Hindi"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "दोपहर",
  "auto.slot.morning": "सुबह",
@@ -477,5 +484,10 @@
  "upd.up_to_date": "अद्यतन है",
  "upd.update_available": "अपडेट उपलब्ध है",
  "url.placeholder": "खोजें या URL दर्ज करें",
- "win.error": "त्रुटि"
+ "win.error": "त्रुटि",
+ "lang.translate_offer": "{requested} का अनुवाद अभी उपलब्ध नहीं है। यह Mac इंटरफ़ेस का अनुवाद डिवाइस पर कर सकता है।",
+ "lang.translate_offer_dl": "{requested} का अनुवाद अभी उपलब्ध नहीं है। macOS भाषा पैक डाउनलोड कर ले, तो यह Mac इंटरफ़ेस का अनुवाद कर सकता है।",
+ "lang.translate_action": "इस Mac पर इंटरफ़ेस का अनुवाद करें",
+ "lang.translating": "इस Mac पर इंटरफ़ेस का {requested} में अनुवाद हो रहा है...",
+ "lang.translate_failed": "इंटरफ़ेस का {requested} में अनुवाद नहीं हो सका। पिछली भाषा दिखाई जा रही है।"
 }

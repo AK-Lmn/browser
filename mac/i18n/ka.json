@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ka",
+  "name": "Georgian",
+  "native": "ქართული",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Georgian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "სადილი",
  "auto.slot.morning": "დილა",

@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "fi",
+  "name": "Finnish",
+  "native": "suomi",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Finnish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "lounas",
  "auto.slot.morning": "aamu",

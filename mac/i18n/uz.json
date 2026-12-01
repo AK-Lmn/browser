@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "uz",
+  "name": "Uzbek",
+  "native": "oʻzbek",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Uzbek"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "tushlik",
  "auto.slot.morning": "ertalab",

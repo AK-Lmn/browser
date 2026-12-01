@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "be",
+  "name": "Belarusian",
+  "native": "беларуская",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Belarusian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "абед",
  "auto.slot.morning": "раніца",

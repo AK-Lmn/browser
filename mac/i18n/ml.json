@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ml",
+  "name": "Malayalam",
+  "native": "മലയാളം",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Malayalam"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ഉച്ചഭക്ഷണം",
  "auto.slot.morning": "രാവിലെ",

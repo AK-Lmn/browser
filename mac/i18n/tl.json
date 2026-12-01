@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "tl",
+  "name": "Filipino",
+  "native": "Filipino",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Tagalog"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "tanghalian",
  "auto.slot.morning": "umaga",

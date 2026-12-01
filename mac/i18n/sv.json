@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "sv",
+  "name": "Swedish",
+  "native": "svenska",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Swedish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "lunch",
  "auto.slot.morning": "morgon",

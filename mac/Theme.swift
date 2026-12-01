@@ -35,7 +35,7 @@ enum Theme {
     static let toolbarH: CGFloat = 40, statusH: CGFloat = 24
 }
 
-var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+var reduceMotion: Bool { ProcessInfo.processInfo.environment["BROWSER_FORCE_MOTION"] != nil ? false : NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }   // BROWSER_FORCE_MOTION=1: debug only, lets screenshots prove the greeting cycle on a Mac with Reduce Motion on
 
 extension NSView {
     func cg(_ c: NSColor?) -> CGColor? {

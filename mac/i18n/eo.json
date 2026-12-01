@@ -1,5 +1,15 @@
 {
- "_meta": {"machine_translated": true, "language": "Esperanto"},
+ "_meta": {
+  "code": "eo",
+  "name": "Esperanto",
+  "native": "Esperanto",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
+  "machine_translated": true,
+  "reviewed_by": null,
+  "source": "claude-2026-12"
+ },
  "auto.slot.lunch": "tagmanĝo",
  "auto.slot.morning": "mateno",
  "auto.slot.night": "vespero",

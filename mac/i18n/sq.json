@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "sq",
+  "name": "Albanian",
+  "native": "shqip",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Albanian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "drekë",
  "auto.slot.morning": "mëngjes",

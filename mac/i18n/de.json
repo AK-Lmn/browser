@@ -485,5 +485,10 @@
  "upd.up_to_date": "Aktuell",
  "upd.update_available": "Update verfügbar",
  "url.placeholder": "Suchen oder URL eingeben",
- "win.error": "Fehler"
+ "win.error": "Fehler",
+ "lang.translate_offer": "{requested} hat noch keine Übersetzung. Dieser Mac kann die Oberfläche auf dem Gerät übersetzen.",
+ "lang.translate_offer_dl": "{requested} hat noch keine Übersetzung. Dieser Mac kann die Oberfläche übersetzen, sobald macOS das Sprachpaket geladen hat.",
+ "lang.translate_action": "Oberfläche auf diesem Mac übersetzen",
+ "lang.translating": "Oberfläche wird auf diesem Mac ins {requested} übersetzt ...",
+ "lang.translate_failed": "Die Oberfläche konnte nicht übersetzt werden ({requested}). Die vorherige Sprache bleibt aktiv."
 }

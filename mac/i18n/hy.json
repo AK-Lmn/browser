@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "hy",
+  "name": "Armenian",
+  "native": "հայերեն",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Armenian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "ճաշ",
  "auto.slot.morning": "առավոտ",

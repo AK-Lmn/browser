@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "lv",
+  "name": "Latvian",
+  "native": "latviešu",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Latvian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "pusdienas",
  "auto.slot.morning": "rīts",

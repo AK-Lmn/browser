@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "co",
+  "name": "Corsican",
+  "native": "Corsu",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Corsican"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "meziornu",
  "auto.slot.morning": "matina",

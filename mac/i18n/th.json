@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "th",
+  "name": "Thai",
+  "native": "ไทย",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Thai"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "มื้อเที่ยง",
  "auto.slot.morning": "เช้า",

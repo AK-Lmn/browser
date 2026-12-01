@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ur",
+  "name": "Urdu",
+  "native": "اردو",
+  "rtl": true,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Urdu"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "دوپہر",
  "auto.slot.morning": "صبح",

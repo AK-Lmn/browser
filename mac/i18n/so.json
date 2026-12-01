@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "so",
+  "name": "Somali",
+  "native": "Soomaali",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Somali"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "qado",
  "auto.slot.morning": "subax",

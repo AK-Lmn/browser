@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "it",
+  "name": "Italian",
+  "native": "italiano",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Italian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "pranzo",
  "auto.slot.morning": "mattina",

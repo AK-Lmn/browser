@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "lb",
+  "name": "Luxembourgish",
+  "native": "Lëtzebuergesch",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Luxembourgish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "Mëttegiessen",
  "auto.slot.morning": "Moien",

@@ -485,5 +485,10 @@
  "upd.up_to_date": "محدّث",
  "upd.update_available": "تحديث متاح",
  "url.placeholder": "ابحث أو أدخل عنوانًا",
- "win.error": "خطأ"
+ "win.error": "خطأ",
+ "lang.translate_offer": "لا توجد ترجمة لـ {requested} بعد. يمكن لهذا الـ Mac ترجمة الواجهة على الجهاز.",
+ "lang.translate_offer_dl": "لا توجد ترجمة لـ {requested} بعد. يمكن لهذا الـ Mac ترجمة الواجهة بعد أن ينزّل macOS حزمة اللغة.",
+ "lang.translate_action": "ترجمة الواجهة على هذا الـ Mac",
+ "lang.translating": "جارٍ ترجمة الواجهة إلى {requested} على هذا الـ Mac...",
+ "lang.translate_failed": "تعذّرت ترجمة الواجهة إلى {requested}. تم عرض اللغة السابقة."
 }

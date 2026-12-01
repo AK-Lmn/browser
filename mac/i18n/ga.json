@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ga",
+  "name": "Irish",
+  "native": "Gaeilge",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Irish"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "lón",
  "auto.slot.morning": "maidin",

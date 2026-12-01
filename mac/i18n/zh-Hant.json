@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "zh-Hant",
+  "name": "Chinese (Traditional)",
+  "native": "繁體中文",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Chinese (Traditional)"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "午餐",
  "auto.slot.morning": "早晨",

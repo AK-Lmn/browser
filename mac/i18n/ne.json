@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ne",
+  "name": "Nepali",
+  "native": "नेपाली",
+  "rtl": false,
+  "tier": "machine",
+  "caps": false,
   "machine_translated": true,
-  "language": "Nepali"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "दिउँसोको खाना",
  "auto.slot.morning": "बिहान",

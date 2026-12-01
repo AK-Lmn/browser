@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "ru",
+  "name": "Russian",
+  "native": "русский",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Russian"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "обед",
  "auto.slot.morning": "утро",

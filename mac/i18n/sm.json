@@ -1,7 +1,14 @@
 {
  "_meta": {
+  "code": "sm",
+  "name": "Samoan",
+  "native": "Gagana Samoa",
+  "rtl": false,
+  "tier": "machine",
+  "caps": true,
   "machine_translated": true,
-  "language": "Samoan"
+  "reviewed_by": null,
+  "source": "claude-2026-12"
  },
  "auto.slot.lunch": "aoauli",
  "auto.slot.morning": "taeao",
