@@ -900,7 +900,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     @objc func menuCopy(_ s: NSMenuItem) { if let t = tabFrom(s) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(tabURL(t), forType: .string) } }
     @objc func menuDup(_ s: NSMenuItem) {
         guard let t = tabFrom(s) else { return }
-        let sp = curSpace; addTab(url: URL(string: tabURL(t)) ?? home); _ = sp
+        let n = makeTab(space: t.space)
+        let at = (idx(t.id) ?? (tabs.count - 1)) + 1
+        tabs.insert(n, at: at)
+        show(at)
+        if let u = URL(string: tabURL(t)) { load(u) } else { focusBar() }
     }
     @objc func menuClose(_ s: NSMenuItem) { if let t = tabFrom(s) { closeOrReset(t) } }
     @objc func menuCloseOthers(_ s: NSMenuItem) {

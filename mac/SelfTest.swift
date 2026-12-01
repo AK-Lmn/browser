@@ -195,6 +195,21 @@ enum SelfTest {
                    fail: "tabs \(before) -> \(app.tabs.count), no new selected tab", done)
         }
 
+        register("tab-menu-duplicate-opens-next-to-source") { app, done in
+            guard app.tabs.indices.contains(app.cur) else { return done(.fail("no current tab to duplicate")) }
+            let src = app.tab
+            let before = app.tabs.count
+            let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            item.representedObject = src.id
+            app.menuDup(item)
+            expect(within: 2, {
+                guard let i = app.idx(src.id), app.tabs.count == before + 1, app.tabs.indices.contains(i + 1) else { return false }
+                let dup = app.tabs[i + 1]
+                return dup !== src && dup.space == src.space && app.cur == i + 1
+            }, pass: "duplicate inserted after source, same space, selected",
+               fail: "tabs \(before) -> \(app.tabs.count), duplicate not placed after source", done)
+        }
+
         register("new-agent-opens-chooser") { app, done in
             guard let v = control(app, label: L("row.new_agent")) else { return done(.fail("New Agent control not on screen")) }
             // With a saved harness, New Agent would start a coding agent in the terminal. Clear the saved choice for
