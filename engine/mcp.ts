@@ -1,6 +1,8 @@
 // MCP server (stdio, newline-delimited JSON-RPC, zero dependencies) for the browser.
-// Tools: fetch_page, search, open_in_browser, browser_stats.
+// Tools: fetch_page, search, open_in_browser, browser_stats, plus list_tabs, get_dom_outline, query_selector, click, fill_form,
+// wait_for, get_console_and_network, assert_text_or_state, accessibility_snapshot (control.ts: drive the real page in the app).
 import { readPage, toMarkdown } from "./reader"
+import { controlTools, isControlTool, callControl } from "./control"
 import { homedir } from "os"
 import { readFileSync } from "fs"
 
@@ -8,7 +10,7 @@ const SEARCH = "https://search.flisk.si/?q="
 const STATS = homedir() + "/Library/Application Support/browser/stats.jsonl"
 const MAX = 20000
 
-const tools = [
+const tools: any[] = [
   { name: "fetch_page", description: "Fetch a web page with the browser's Bun reader and return it as markdown (no JavaScript is run). Warns when the page likely needs JS.",
     inputSchema: { type: "object", properties: { url: { type: "string", description: "http(s) URL" } }, required: ["url"] } },
   { name: "search", description: "Search the web and map with search.flisk.si (the browser's default search) and return the results as markdown.",
@@ -19,6 +21,8 @@ const tools = [
     inputSchema: { type: "object", properties: {} } },
 ]
 
+tools.push(...controlTools)
+
 async function fetchMd(u: string) {
   const r = await readPage(new URL(u), { rewriteLinks: false })
   let md = toMarkdown(r.html)
@@ -28,6 +32,7 @@ async function fetchMd(u: string) {
 }
 
 async function call(name: string, a: any): Promise<string> {
+  if (isControlTool(name)) return callControl(name, a)
   if (name === "fetch_page") return fetchMd(String(a.url))
   if (name === "search") return fetchMd(SEARCH + encodeURIComponent(String(a.query)))
   if (name === "open_in_browser") {
