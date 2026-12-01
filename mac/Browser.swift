@@ -88,6 +88,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     let sep1 = NSBox()
     let spaceBtn = NSButton(title: L("space.default"), target: nil, action: nil)
     let dots = SpaceDotsView()
+    let profileBtn = NSButton(title: "", target: nil, action: nil)
     var sideView: NSView!
     var gridH: NSLayoutConstraint!
     var scrollTop: NSLayoutConstraint!
@@ -134,7 +135,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var spaceLead: NSLayoutConstraint!, toolbarTrail: NSLayoutConstraint!   // adjusted for right-to-left layouts (traffic lights stay on the physical left)
 
     // MARK: speed: tracker blocking (WebKit content rules), DNS prewarm
-    let config = WKWebViewConfiguration()
+    var config = WKWebViewConfiguration()   // replaced by makeConfig(profile) at launch and on every profile switch
+    let passkeys = Passkeys()
     var ruleList: WKContentRuleList?
     var blocking = true
     static let trackerDomains = ["doubleclick.net", "googlesyndication.com", "google-analytics.com", "googletagmanager.com",
@@ -242,6 +244,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             dots.heightAnchor.constraint(equalToConstant: 16),
         ])
 
+        profileBtn.isBordered = false; profileBtn.font = .systemFont(ofSize: 15); profileBtn.target = self; profileBtn.action = #selector(showProfileMenu)
+        profileBtn.translatesAutoresizingMaskIntoConstraints = false; profileBtn.imagePosition = .imageOnly
+        LocalizedTip.bind(profileBtn, "ax.profile"); refreshProfileButton()
+        side.addSubview(profileBtn)
         side.addSubview(spaceBtn); side.addSubview(grid); side.addSubview(sep1)
         side.addSubview(scroll); side.addSubview(footer)
         gridH = grid.heightAnchor.constraint(equalToConstant: 0)
@@ -250,7 +256,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         spaceLead = spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76)
         NSLayoutConstraint.activate([
             spaceLead,
-            spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: side.trailingAnchor, constant: -12),
+            spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: profileBtn.leadingAnchor, constant: -4),
+            profileBtn.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12), profileBtn.centerYAnchor.constraint(equalTo: spaceBtn.centerYAnchor),
             spaceBtn.centerYAnchor.constraint(equalTo: side.topAnchor, constant: 23),
             grid.topAnchor.constraint(equalTo: side.topAnchor, constant: 48),
             grid.leadingAnchor.constraint(equalTo: side.leadingAnchor), grid.trailingAnchor.constraint(equalTo: side.trailingAnchor), gridH,
@@ -294,8 +301,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         updater.localVersions { [weak self] b, a in self?.updateVersions = (b, a); self?.refreshChips() }
         counter.app = self
-        config.userContentController.add(counter, name: TrackerCounter.name)
-        config.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
+        config = makeConfig(profile)
         stats.seed(from: statsURL)
         palette.provider = { [weak self] q in self?.paletteItems(query: q) ?? [] }
         palette.onClose = { [weak self] in
@@ -354,6 +360,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "connections": self.toggleConnections()
                         case "resources": self.toggleResources()
                         case "updates": self.toggleUpdates()
+                        case "profile":   // creates a throwaway profile and switches to it, then back to Default
+                            let p = Profile(id: UUID(), name: "Demo", emoji: "\u{1F680}", colour: "blue"); ProfileStore.shared.add(p); self.switchProfile(p)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.showProfileMenu() }
                         case "awake": self.keepAwake.start(.h1)
                         case "pins":   // pin every tab but the last two, put the second-to-last in a folder
                             let loose = self.tabs.filter { !$0.pinned }
@@ -370,13 +379,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     // URL scheme flisk-browser://open?url=...  (used by the MCP server's open_in_browser)
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls {
+            if ["http", "https"].contains(u.scheme?.lowercased() ?? "") { if tabs.isEmpty { pendingURLs.append(u) } else { addTab(url: u) }; continue }   // links opened from other apps
             guard let c = URLComponents(url: u, resolvingAgainstBaseURL: false), c.host == "open",
                   let raw = c.queryItems?.first(where: { $0.name == "url" })?.value, let target = URL(string: raw), ["http", "https"].contains(target.scheme?.lowercased() ?? "") else { continue }   // never file:, javascript: or app schemes
             if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
         }
     }
     // MARK: session restore + pinned tabs + spaces (~/Library/Application Support/browser/session.json, version 2)
-    var sessionURL: URL { statsURL.deletingLastPathComponent().appendingPathComponent("session.json") }
+    var sessionURL: URL { ProfileStore.shared.sessionURL(profile) }   // per profile; Default keeps the original file
     func tabURL(_ t: Tab) -> String { t.pending?.absoluteString ?? t.shown }
     func save() {
         if benchActive || ProcessInfo.processInfo.environment["BROWSER_DEMO"] != nil { return }   // demo launches never touch the saved session
@@ -569,6 +579,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("updates", L("cmd.updates"), "arrow.down.circle", nil, L("cmd.updates_sub"), ["update", "upgrade", "version"]) { [weak self] in self?.toggleUpdates() }
         cmd("tips", L("cmd.tips"), "lightbulb", nil) { [weak self] in self?.showTips() }
         let langKW = ["language", "langue", "idioma", "Sprache", "язык", "мова", "语言", "言語", "언어", "لغة", "भाषा", "שפה", "lingua", "taal", "dil"]
+        cmd("profiles", L("cmd.profiles"), "person.crop.circle", "\u{2325}\u{2318}P", L("cmd.profiles_sub"), ["profile", "account", "flisk", "sso", "login", "passkey"]) { [weak self] in self?.showProfileMenu() }
         cmd("language", L("cmd.language"), "globe", nil, L("cmd.language_sub"), langKW) { [weak self] in self?.showLanguage() }
         cmd("welcome", L("cmd.welcome"), "hand.wave", nil, L("cmd.welcome_sub"), ["welcome", "hello", "greeting", "вітаємо", "hola", "bonjour"]) { [weak self] in self?.showWelcome() }
         if !q.isEmpty {
@@ -628,6 +639,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.connections"), #selector(toggleConnections), "c", [.command, .shift])
         item(tlm, L("menu.awake"), #selector(toggleKeepAwake), "k", [.command, .shift])
         item(tlm, L("menu.updates"), #selector(toggleUpdates), "")
+        item(tlm, L("menu.profiles"), #selector(showProfileMenu), "p", [.command, .option])
         item(tlm, L("menu.language"), #selector(showLanguage), "")
         item(tlm, L("menu.welcome"), #selector(showWelcome), "")
         let spItem = NSMenuItem(title: L("menu.space"), action: nil, keyEquivalent: ""); main.addItem(spItem); let sm = NSMenu(title: L("menu.space")); spItem.submenu = sm

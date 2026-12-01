@@ -20,6 +20,9 @@ One small static binary that can fetch a page, run its JavaScript, and dump it a
 - Not realistic soon: full CSS grid fidelity, JIT-class JS speed, video/DRM, WebGL/WebGPU, a real extension store, Chrome-level compatibility.
 - The linux2wasm/unkernel sandbox is a stretch goal. unkernel is GPL-2.0, so keep it a separate add-on.
 
+## Passkeys and profiles (mac app)
+Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits: ARCHITECTURE.md.
+
 ## Docs
 
 - [PLAYBOOK.md](PLAYBOOK.md) what fx teaches us about starting

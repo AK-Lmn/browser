@@ -23,3 +23,16 @@ Greenfield design. vercel-labs/fx is the methodology model (layout, docs, tests,
 ## Budgets
 
 Following fx: fail CI if cold start to first paint or stripped binary size exceeds a fixed budget. Numbers are set after the first prototype.
+
+## Passkeys (mac app)
+- WKWebView does WebAuthn for any site only when the app is signed with the restricted entitlement `com.apple.developer.web-browser.public-key-credential` (macOS 13.3+; not `com.apple.developer.web-browser`, which is iOS only). Apple grants it on request through its browser passkeys form, reportedly to the Account Holder of an organization account. Verify the terms on developer.apple.com.
+- The entitlement only launches with an embedded provisioning profile that carries it. `mac/build.sh` therefore signs it in only when `SIGN_ID`, `PROFILE` and `TEAM_ID` are all set (template: `mac/browser.entitlements`). Default is ad hoc with no entitlements, which is what a local build and CI get.
+- Without it, `navigator.credentials.create/get` fail for sites outside the app's own associated domains, while `PublicKeyCredential` still exists, so sites show "partial passkey support". Nothing in `WKWebViewConfiguration` changes that.
+- Fallback (`Passkeys.swift`): a user script wraps the two calls; when one fails in a way that means "unsupported" the app shows a toast once per host with "Sign in with system browser", which opens the page in another browser (Safari if this app is the default).
+- Info.plist declares http and https, as Apple's review asks of a browser; links opened from other apps become tabs.
+
+## Profiles (mac app)
+- Each profile has its own `WKWebsiteDataStore(forIdentifier:)`, name, icon, colour and session file. Default keeps the original store and `session.json`; others live in `~/Library/Application Support/browser/profiles/<uuid>/`, listed in `profiles.json`.
+- Switch from the sidebar header button, Tools, the palette or Option+Cmd+P. A switch saves the open profile, closes its tabs and restores the other one's session under its own store.
+- "Sign in with Flisk" opens login.flisk.si/start in a private window, catches the redirect to account.flisk.si/auth, verifies the Ed25519 token against login.flisk.si/key (audience account.flisk.si, not expired) and creates a profile named after the GitHub login with its public avatar. No token, cookie or secret is stored; the token lives 60 seconds in memory.
+- Limits: the Flisk login Worker accepts only https return URLs, so a system browser or ASWebAuthenticationSession with a `flisk-browser://` callback needs a Worker change first (and `.https` callbacks need associated domains). Flisk SSO is GitHub underneath and has no passkey sign-in yet. The chat pane and the Bun preview still use the default store.
