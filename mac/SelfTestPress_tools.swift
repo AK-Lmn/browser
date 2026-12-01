@@ -71,8 +71,7 @@ extension SelfTest {
                 return done(row.onClick == nil ? .pass("Simulator row has no press action on a non-web page")
                                                : .fail("Simulator row has a press action on a non-web page"))
             }
-            guard pressToolsRow(app, L("tools.sim")) else { return done(.fail("Simulator row not on screen")) }
-            simulatorLaunches(done)
+            simPressDryRun(app, done, press: { pressToolsRow(app, L("tools.sim")) }, rowNotFound: "Simulator row not on screen")
         }
 
         register("press-tools-row-layout") { app, done in
@@ -187,8 +186,9 @@ extension SelfTest {
                 return done(app.validateMenuItem(item) ? .fail("Simulator item enabled for a non-web page")
                                                        : .pass("Simulator item disabled for a non-web page"))
             }
-            _ = NSApp.sendAction(#selector(App.openInSimulator), to: item.target, from: item)
-            simulatorLaunches(done)
+            simPressDryRun(app, done, press: {
+                NSApp.sendAction(#selector(App.openInSimulator), to: item.target, from: item)
+            }, rowNotFound: "Simulator item not pressable")
         }
 
         register("press-menu-tools-auto-layout") { app, done in
@@ -312,13 +312,19 @@ extension SelfTest {
 
     /// Finder comes to the front on the files folder. Brings this app back afterwards.
     private static func finderComes(_ app: App, _ done: @escaping Done, press: () -> Bool) {
+        // A user presses Files while this app is the active one. Finder only comes forward from an active app,
+        // so make this app active and key first, as the user has it.
+        NSApp.activate(ignoringOtherApps: true)
+        app.window.makeKeyAndOrderFront(nil)
         guard press() else { return done(.fail("Files control not found")) }
-        expect(within: 3, { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" },
+        expect(within: 5, { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" },
                pass: "Finder came to the front on the files folder",
                fail: "Finder did not come to the front", { o in
+            // Read the frontmost app when the wait has ended, so the FAIL line says which app held the front instead.
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             NSApp.activate(ignoringOtherApps: true)
             app.window.makeKeyAndOrderFront(nil)
-            done(o)
+            if case .fail(let m) = o { done(.fail("\(m) (frontmost: \(front))")) } else { done(o) }
         })
     }
 
@@ -334,11 +340,24 @@ extension SelfTest {
         })
     }
 
-    /// Simulator.app is running after the page is sent to it.
-    private static func simulatorLaunches(_ done: @escaping Done) {
-        expect(within: 6, { NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.iphonesimulator" } },
-               pass: "Simulator app is running with the page",
-               fail: "Simulator app did not launch", done)
+    /// Presses an Open in Simulator control with SIMULATOR_DRYRUN=1 set for this press only, so no device boots (the same
+    /// rule as sidebar-tab-menu-sim). Passes when the 'sim' toast shows. Refuses to press when the flag did not take.
+    private static func simPressDryRun(_ app: App, _ done: @escaping Done, press: () -> Bool, rowNotFound: String) {
+        _ = setenv("SIMULATOR_DRYRUN", "1", 1)
+        guard Simulator.dryRun else {
+            _ = unsetenv("SIMULATOR_DRYRUN")
+            return done(.fail("SIMULATOR_DRYRUN did not take effect; not pressing Open in Simulator"))
+        }
+        guard press() else {
+            _ = unsetenv("SIMULATOR_DRYRUN")
+            return done(.fail(rowNotFound))
+        }
+        expect(within: 4, { allViews(app).compactMap { $0 as? ToastView }.contains { $0.spec.id == "sim" && !$0.removed } },
+               pass: "Open in Simulator showed its 'sim' toast in dry run, no device booted",
+               fail: "no 'sim' toast after Open in Simulator") { o in
+            _ = unsetenv("SIMULATOR_DRYRUN")
+            done(o)
+        }
     }
 
     /// Puts device mode back as it was, and the device.last default with it.
