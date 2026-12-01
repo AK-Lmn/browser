@@ -122,6 +122,8 @@
  "conn.terminal": "Terminal",
  "conn.up": "up",
  "ctx.close": "Close",
+ "ctx.close_n": "Close {n} Tabs",
+ "ctx.unpin_n": "Unpin {n} Tabs",
  "ctx.close_others": "Close Others in Space",
  "ctx.copy_url": "Copy URL",
  "ctx.duplicate": "Duplicate",

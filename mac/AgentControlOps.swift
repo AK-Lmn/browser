@@ -55,6 +55,7 @@ extension AgentControl {
         case "list_controls": listControls(app, done); return true
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
+        case "select_pins": selectPins(o, app, done); return true
         default: return false
         }
     }
@@ -127,6 +128,26 @@ extension AgentControl {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "effect": stateDiff(before, appState(app))])
         }
+    }
+
+    /// Pinned-grid multi-select, same code path as the mouse: cmd-click `from`, then shift-click `to` for the range (or cmd-click `toggle` indexes);
+    /// `delete` closes the selection like the Delete key, `clear` drops it. Indexes are 0-based positions in the pinned grid.
+    static func selectPins(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        let pins = app.visible.filter { $0.pinned }
+        func id(_ k: String) -> UUID? { (o[k] as? Int).flatMap { pins.indices.contains($0) ? pins[$0].id : nil } }
+        if o["clear"] as? Bool == true { app.grid.clearSelection() }
+        if let f = o["from"] {
+            guard let a = id("from") else { return done(fail("from \(f) is not a pinned tile; there are \(pins.count)")) }
+            app.grid.clearSelection(); app.grid.select(a, .command)
+            if o["to"] != nil { guard let b = id("to") else { return done(fail("to is not a pinned tile; there are \(pins.count)")) }; app.grid.select(b, .shift) }
+        }
+        for i in (o["toggle"] as? [Int]) ?? [] where pins.indices.contains(i) { app.grid.select(pins[i].id, .command) }
+        let marked = pins.indices.filter { app.grid.marked.contains(pins[$0].id) }
+        if o["delete"] as? Bool == true {
+            let ids = app.grid.marked; app.grid.clearSelection(); app.closePinned(ids)
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "closed": marked, "pins_left": app.visible.filter { $0.pinned }.count]) }
+        }
+        done(["ok": true, "pins": pins.count, "marked": marked])
     }
 
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {

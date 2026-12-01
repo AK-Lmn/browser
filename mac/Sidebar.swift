@@ -139,9 +139,11 @@ final class PinTile: NSView {
     let favicon: NSImage?
     let letter: String
     var selected = false
+    var marked = false { didSet { needsDisplay = true } }   // part of a shift/cmd-click multi-selection
     var hover = false { didSet { needsDisplay = true } }
     var pressed = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
+    var onModClick: ((NSEvent.ModifierFlags) -> Void)?   // shift or cmd held: select instead of open
     init(tab: Tab, selected: Bool) {
         tabID = tab.id; favicon = tab.favicon; self.selected = selected
         let host = URL(string: tab.pinnedURL?.absoluteString ?? tab.shown)?.host ?? tab.title
@@ -162,15 +164,20 @@ final class PinTile: NSView {
     override func mouseUp(with e: NSEvent) {
         let inside = bounds.contains(convert(e.locationInWindow, from: nil))
         pressed = false
-        if inside { onClick?() }
+        let mods = e.modifierFlags.intersection([.shift, .command])
+        if inside { if !mods.isEmpty, let m = onModClick { m(mods) } else { onClick?() } }
     }
     override func draw(_ r: NSRect) {
-        let a: CGFloat = pressed ? 0.24 : selected ? 0.20 : hover ? 0.14 : 0.10
+        let a: CGFloat = pressed ? 0.24 : (selected || marked) ? 0.20 : hover ? 0.14 : 0.10
         let path = NSBezierPath(roundedRect: bounds, xRadius: SB.tileRadius, yRadius: SB.tileRadius)
         NSColor.labelColor.withAlphaComponent(a).setFill(); path.fill()
         if selected {
             let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: SB.tileRadius, yRadius: SB.tileRadius)
             p.lineWidth = 1; NSColor.labelColor.withAlphaComponent(0.12).setStroke(); p.stroke()
+        }
+        if marked {
+            let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: SB.tileRadius, yRadius: SB.tileRadius)
+            p.lineWidth = 2; NSColor.controlAccentColor.setStroke(); p.stroke()
         }
         let s = SB.pinIconSize
         let ir = NSRect(x: (bounds.width - s) / 2, y: (bounds.height - s) / 2, width: s, height: s)
@@ -188,16 +195,51 @@ final class PinGridView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
 
     override var isFlipped: Bool { true }
-    func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: (Tab) -> NSMenu) {
+    override var acceptsFirstResponder: Bool { true }
+    /// Shift-click selects a range, cmd-click toggles one tile; Delete closes the selection, Escape clears it.
+    private(set) var marked: [UUID] = []
+    private var anchor: UUID?
+    private var order: [UUID] = []
+    var onDelete: (([UUID]) -> Void)?
+
+    func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: (Tab) -> NSMenu, selectionMenu: (([UUID]) -> NSMenu)? = nil) {
         subviews.forEach { $0.removeFromSuperview() }
+        order = items.map { $0.0.id }
+        marked.removeAll { !order.contains($0) }
+        if let a = anchor, !order.contains(a) { anchor = nil }
         let w = SB.tileW(width: bounds.width > 0 ? bounds.width : SB.width)
         for (i, (t, sel)) in items.enumerated() {
             let tile = PinTile(tab: t, selected: sel)
-            tile.onClick = { onClick(t) }
+            tile.marked = marked.contains(t.id)
+            tile.onClick = { [weak self] in self?.clearSelection(); onClick(t) }
+            tile.onModClick = { [weak self] mods in self?.select(t.id, mods) }
             tile.menu = menu(t)
             let col = CGFloat(i % SB.gridCols), row = CGFloat(i / SB.gridCols)
             tile.frame = NSRect(x: SB.gutter + col * (w + SB.gridGap), y: row * (SB.tileH + SB.gridGap), width: w, height: SB.tileH)
             addSubview(tile)
+        }
+        if marked.count > 1, let sm = selectionMenu { for case let tile as PinTile in subviews where tile.marked { tile.menu = sm(marked) } }
+    }
+    private var tiles: [PinTile] { subviews.compactMap { $0 as? PinTile } }
+    private func paint() { for t in tiles { t.marked = marked.contains(t.tabID) } }
+    func clearSelection() { marked = []; anchor = nil; paint() }
+    func select(_ id: UUID, _ mods: NSEvent.ModifierFlags) {
+        window?.makeFirstResponder(self)
+        if mods.contains(.shift), let a = anchor ?? order.first(where: { t in tiles.contains { $0.tabID == t && $0.selected } }),
+           let i = order.firstIndex(of: a), let j = order.firstIndex(of: id) {
+            marked = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
+            anchor = a
+        } else {
+            if let k = marked.firstIndex(of: id) { marked.remove(at: k) } else { marked.append(id) }
+            anchor = id
+        }
+        paint()
+    }
+    override func keyDown(with e: NSEvent) {
+        switch e.keyCode {
+        case 51, 117: if !marked.isEmpty { let ids = marked; clearSelection(); onDelete?(ids) }   // Delete, Forward Delete
+        case 53: clearSelection()   // Escape
+        default: super.keyDown(with: e)
         }
     }
 }

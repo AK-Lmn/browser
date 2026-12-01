@@ -239,6 +239,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.onDelete = { [weak self] ids in self?.closePinned(ids) }
         // a custom box filled with the separator colour: it has no intrinsic height, so the 1 pt constraint below sets it
         sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .custom; sep1.borderWidth = 0
         sep1.fillColor = .separatorColor; sep1.contentViewMargins = .zero
@@ -822,7 +823,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let pins = visible.filter { $0.pinned }
         gridH.constant = SB.gridHeight(pins.count)
         sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
-        grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) })
+        grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) }, selectionMenu: { self.pinSelectionMenu($0) })
         spaceBtn.attributedTitle = NSAttributedString(string: curSpace.name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85)])
         dots.count = min(spaces.count, 8); dots.active = spaces.firstIndex { $0 === curSpace } ?? 0
@@ -908,6 +909,34 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         add(t.pinned ? L("ctx.reset_pin") : L("ctx.close"), #selector(menuClose(_:)))
         add(L("ctx.close_others"), #selector(menuCloseOthers(_:)))
         return m
+    }
+    /// Right-click on a multi-selection in the pinned grid: one menu for all selected tiles.
+    func pinSelectionMenu(_ ids: [UUID]) -> NSMenu {
+        let m = NSMenu()
+        let close = m.addItem(withTitle: L("ctx.close_n", ["n": "\(ids.count)"]), action: #selector(menuCloseSelected(_:)), keyEquivalent: ""); close.target = self; close.representedObject = ids
+        let unpin = m.addItem(withTitle: L("ctx.unpin_n", ["n": "\(ids.count)"]), action: #selector(menuUnpinSelected(_:)), keyEquivalent: ""); unpin.target = self; unpin.representedObject = ids
+        return m
+    }
+    @objc func menuCloseSelected(_ s: NSMenuItem) { if let ids = s.representedObject as? [UUID] { closePinned(ids) } }
+    @objc func menuUnpinSelected(_ s: NSMenuItem) {
+        guard let ids = s.representedObject as? [UUID] else { return }
+        for t in tabs where ids.contains(t.id) { t.pinned = false; t.pinnedURL = nil }
+        reloadSidebar(); save()
+        ToastCenter.show(ToastSpec(body: L("toast.unpinned"), id: "pin"))
+    }
+    /// Really closes pinned tabs (unlike closeOrReset, which only resets a pin). Never closes the last tab of the window.
+    func closePinned(_ ids: [UUID]) {
+        let was = tab
+        var gone = tabs.filter { ids.contains($0.id) }
+        if gone.count >= visible.count { gone.removeAll { $0 === was } }   // keep one tab alive
+        guard !gone.isEmpty else { return }
+        let order = orderedVisible(), pos = order.firstIndex { $0 === was } ?? 0
+        tabs.removeAll { t in gone.contains { $0 === t } }
+        if gone.contains(where: { $0 === was }) {
+            let rest = order.filter { t in !gone.contains { $0 === t } }
+            if !rest.isEmpty, let n = idx(rest[min(pos, rest.count - 1)].id) { show(n); save(); return }
+        }
+        cur = tabs.firstIndex { $0 === was } ?? 0; reloadSidebar(); save()
     }
     func tabFrom(_ s: NSMenuItem) -> Tab? { tabs.first { $0.id == (s.representedObject as? UUID) } }
     @objc func menuPin(_ s: NSMenuItem) { if let t = tabFrom(s) { pin(t) } }

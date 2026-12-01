@@ -277,6 +277,25 @@ enum SelfTest {
             done(accepted && fired ? .pass("press action ran the tile's click") : .fail("press action did not run onClick"))
         }
 
+        register("pin-grid-shift-select-range") { app, done in
+            // shift-click selects every tile between the anchor and the clicked one; cmd-click toggles one; Delete hands the ids over
+            let tabs = (0..<5).map { _ in app.makeTab(space: app.curSpace.id) }
+            let grid = PinGridView(); grid.frame = NSRect(x: 0, y: 0, width: SB.width, height: 400)
+            grid.set(tabs.map { ($0, false) }, onClick: { _ in }, menu: { _ in NSMenu() })
+            var deleted: [UUID] = []
+            grid.onDelete = { deleted = $0 }
+            grid.select(tabs[1].id, .command)           // anchor on tile 1
+            grid.select(tabs[3].id, .shift)             // range 1...3
+            let range = grid.marked == tabs[1...3].map { $0.id }
+            grid.select(tabs[4].id, .command)           // add tile 4
+            let added = grid.marked.count == 4
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)
+            if let key = key { grid.keyDown(with: key) }
+            done(range && added && deleted.count == 4 && grid.marked.isEmpty
+                 ? .pass("shift range, cmd toggle and Delete selection work")
+                 : .fail("range=\(range) added=\(added) deleted=\(deleted.count) left=\(grid.marked.count)"))
+        }
+
         register("profile-menu-private-locked") { app, done in
             // a private window has no profile to switch to: its menu offers no enabled profile items
             let c = app.openPrivateWindow(url: nil)
