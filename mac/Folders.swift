@@ -30,8 +30,10 @@ enum FolderNaming {
         Set(s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
     }
 
+    /// The host decides first (github.com is a code site even when the title names a topic); the title only breaks ties.
     static func emoji(title: String, host: String) -> String {
-        let t = tokens(title + " " + host)
+        let h = tokens(host), t = tokens(title)
+        for topic in topics where !topic.words.isDisjoint(with: h) { return topic.emoji }
         for topic in topics where !topic.words.isDisjoint(with: t) { return topic.emoji }
         return defaultEmoji
     }
@@ -50,7 +52,8 @@ enum FolderNaming {
     static func hostLabel(_ host: String) -> String {
         var h = host.lowercased()
         if h.hasPrefix("www.") { h = String(h.dropFirst(4)) }
-        return h.components(separatedBy: ".").first ?? ""
+        let l = h.components(separatedBy: ".").first ?? ""
+        return l.allSatisfy(\.isNumber) ? "" : l   // an IP address is no name
     }
 
     static func titleCase(_ s: String) -> String {
@@ -81,9 +84,11 @@ enum FolderNaming {
         return out.isEmpty ? fallback : out
     }
 
+    /// A tab that has not finished loading shows its URL as the title; a URL is no name, so it is dropped here.
     static func describe(title: String, url: String, fallback: String) -> (name: String, emoji: String) {
         let host = URL(string: url)?.host ?? ""
-        return (name(title: title, host: host, fallback: fallback), emoji(title: title, host: host))
+        let t = title.contains("://") ? "" : title
+        return (name(title: t, host: host, fallback: fallback), emoji(title: t, host: host))
     }
 }
 
@@ -102,6 +107,8 @@ extension App {
     func openGrouped(_ u: URL, from src: Tab, foreground: Bool) {
         guard let si = idx(src.id) else { return }
         let was = tab
+        // the source's live page title names the folder; the tab's stored title can still be its URL
+        let srcTitle = src.webIfLoaded?.title.flatMap { $0.isEmpty ? nil : $0 } ?? src.title
         let t = makeTab(space: src.space)
         t.shown = u.absoluteString; t.title = u.host ?? u.absoluteString; t.t0 = Date()
         tabs.insert(t, at: si + 1)
@@ -110,7 +117,7 @@ extension App {
             if let fid = src.folder, let f = folders.first(where: { $0.id == fid }) {
                 t.folder = f.id; group = f.name
             } else {
-                let d = FolderNaming.describe(title: src.title, url: src.shown, fallback: L("folder.new"))
+                let d = FolderNaming.describe(title: srcTitle, url: src.shown, fallback: L("folder.new"))
                 let f = Folder(name: d.name, expanded: true, space: src.space, icon: d.emoji)
                 folders.append(f)
                 src.folder = f.id; t.folder = f.id; group = f.name
