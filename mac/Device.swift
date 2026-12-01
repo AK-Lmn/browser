@@ -251,6 +251,7 @@ extension App {
         case #selector(rotateDevice): return tab.device.preset.map { !$0.fixedOrientation } ?? false
         case #selector(prevPreset), #selector(nextPreset): return tab.device.on
         case #selector(openInSimulator): return Simulator.webURL(for: tabURL(tab)) != nil
+        case #selector(deleteSpace): return spaces.count > 1
         default: return true
         }
     }

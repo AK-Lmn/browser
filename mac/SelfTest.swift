@@ -311,6 +311,18 @@ enum SelfTest {
             }
         }
 
+        register("space-delete-disabled-alone") { app, done in
+            // with one space left, the Delete Space menu item must validate as disabled (it used to re-enable itself)
+            let saved = app.spaces
+            app.spaces = [saved[0]]
+            let item = NSMenuItem(title: "Delete", action: #selector(App.deleteSpace), keyEquivalent: "")
+            let enabled = app.validateMenuItem(item)
+            app.spaces = saved
+            done(!enabled && app.spaces.count == saved.count
+                 ? .pass("Delete Space disabled with one space")
+                 : .fail("Delete Space enabled with one space (validate returned \(enabled))"))
+        }
+
         register("nav-field-keeps-text") { app, done in
             guard let f = navField(app, .search) else { return done(.fail("Search field not on screen")) }
             f.stringValue = "keep this"
