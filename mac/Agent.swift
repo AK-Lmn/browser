@@ -9,16 +9,17 @@ struct Harness {
     let installHint: String
     /// Command line for a model ("" = harness default). Model values come from the fixed lists above only.
     func command(model: String) -> String {
+        if let o = ProcessInfo.processInfo.environment["BROWSER_AGENT_CMD"], !o.isEmpty { return o }   // test override: a harmless command instead of a real agent
         if model.isEmpty { return id == "goose" ? "goose session" : bin }
         switch id {
         case "goose": return "GOOSE_MODEL=\(model) goose session"
         default: return "\(bin) --model \(model)"
         }
     }
+    // BANNED FOREVER: Gemini CLI (people got their accounts banned). Never add it back, not here, not in the palette, not in docs.
     static let all: [Harness] = [
         Harness(id: "claude", name: "Claude Code", bin: "claude", models: ["opus", "sonnet", "haiku"], installHint: "npm i -g @anthropic-ai/claude-code"),
         Harness(id: "codex", name: "Codex", bin: "codex", models: ["gpt-5", "gpt-5-codex", "o3"], installHint: "npm i -g @openai/codex"),
-        Harness(id: "gemini", name: "Gemini CLI", bin: "gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"], installHint: "npm i -g @google/gemini-cli"),
         Harness(id: "opencode", name: "OpenCode", bin: "opencode", models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5"], installHint: "npm i -g opencode-ai"),
         Harness(id: "goose", name: "Goose", bin: "goose", models: ["gpt-5", "claude-sonnet-4-5"], installHint: "brew install block-goose-cli"),
         Harness(id: "aider", name: "Aider", bin: "aider", models: ["sonnet", "opus", "4o"], installHint: "pipx install aider-chat"),
@@ -142,7 +143,7 @@ final class AgentChooser: Surface {
             add(r)
         }
     }
-    private func step2(_ h: Harness) {
+    func step2(_ h: Harness) {
         harness = h; clear(); back?.isHidden = false
         heading.stringValue = L("agent.choose_model", ["name": h.name]); sub.stringValue = L("agent.step", ["n": 2])
         let cur = AgentPrefs.harness?.id == h.id ? AgentPrefs.model : nil

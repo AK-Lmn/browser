@@ -369,6 +369,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "profile":   // creates a throwaway profile and switches to it, then back to Default
                             let p = Profile(id: UUID(), name: "Demo", emoji: "\u{1F680}", colour: "blue"); ProfileStore.shared.add(p); self.switchProfile(p)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.showProfileMenu() }
+                        case "agent-harness": self.showAgentSettings()
+                        case "agent-model": self.showAgentSettings(); AgentChooser.current?.step2(Harness.all[0])
+                        case "agent-run": self.runAgent(Harness.all[0], model: "sonnet")
                         case "awake": self.keepAwake.start(.h1)
                         case "pins":   // pin every tab but the last two, put the second-to-last in a folder
                             let loose = self.tabs.filter { !$0.pinned }
@@ -557,7 +560,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             out.append(PaletteItem(id: id, kind: .command, title: title, subtitle: sub, symbol: sym, shortcut: key, keywords: kw + (en.map { [$0] } ?? []), run: f))
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
-        cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "gemini", "ai"]) { [weak self] in self?.newAgent() }
+        cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "ai"]) { [weak self] in self?.newAgent() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
         cmd("engine", L("cmd.engine", ["mode": L(bunMode ? "eng.parallel" : "eng.webkit")]), "bolt", "⌘E", L("cmd.engine_sub"), ["engine", "bun", "webkit", "reader"]) { [weak self] in self?.toggleEngine() }
