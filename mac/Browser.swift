@@ -5,14 +5,23 @@ import WebKit
 // Default search: search.flisk.si. Local-only stats.
 let searchTemplate = "https://search.flisk.si/?q="
 let home = URL(string: "https://search.flisk.si/")!
+/// Query values: everything except letters, digits and - . _ ~ is percent-encoded, so & + = # never leak into the URL.
+let queryValueChars = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
 
+/// The one search URL for search.flisk.si, shared by the address bar, the palette, the Search row and the weather chip. nil when empty.
+func searchURL(_ q: String) -> URL? {
+    let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
+    if t.isEmpty { return nil }
+    return URL(string: searchTemplate + (t.addingPercentEncoding(withAllowedCharacters: queryValueChars) ?? ""))
+}
+
+/// Address bar and palette: a URL goes as is, a dotted word without spaces gets https://, anything else is a search.
 func resolve(_ raw: String) -> URL {
     let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if s.isEmpty { return home }
     if s.contains("://"), let u = URL(string: s) { return u }
     if !s.contains(" "), s.contains("."), let u = URL(string: "https://" + s) { return u }
-    let q = s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s
-    return URL(string: searchTemplate + q)!
+    return searchURL(s) ?? home
 }
 
 final class PillRow: NSTableRowView {
@@ -521,7 +530,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
         switch base {
         case "site": if q.isEmpty { focusBar() } else { addTab(url: resolve(q)) }
-        case "weather": addTab(url: URL(string: searchTemplate + "weather" + (q.isEmpty ? "" : "+" + enc(q))))
+        case "weather": addTab(url: searchURL(q.isEmpty ? "weather" : "weather " + q))
         default: addTab(url: URL(string: q.isEmpty ? base : base + "?q=" + enc(q)))
         }
     }
@@ -741,6 +750,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if f.expanded { for t in v where t.folder == f.id { rows.append(.tab(t, true)) } }
         }
         rows.append(.newTab)
+        if navShown { rows.append(contentsOf: NavKind.allCases.map { .nav($0) }) }
         for t in v where t.folder == nil || !folders.contains(where: { $0.id == t.folder }) { rows.append(.tab(t, false)) }
     }
     func reloadSidebar() {
@@ -771,11 +781,29 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         switch rows[row] {
         case .tab(let tb, _): DispatchQueue.main.async { if let i = self.idx(tb.id) { self.show(i) } }
         case .folder(let f): DispatchQueue.main.async { f.expanded.toggle(); self.reloadSidebar(); self.save() }
-        case .newTab: DispatchQueue.main.async { self.newTab() }
+        case .nav(let k): if !k.isInput { DispatchQueue.main.async { self.openNav(k) } }   // Search and Ask rows are text fields: a click only focuses them
+        case .newTab: break   // two buttons (New Tab | New Agent) handle their own clicks; selecting the row must not open a tab
         }
         return false
     }
     @objc func closeRow(_ b: TabButton) { if let i = idx(b.tabID) { close(at: i) } }
+
+    // MARK: nav block (Sidebar.swift). Each action opens in a tab; a tab already on the same host is reused.
+    /// The block is left out when the sidebar is too narrow for it.
+    var navShown: Bool { sideW.constant >= SB.navMinWidth }
+    func openInTab(_ u: URL) {
+        if let h = u.host, let i = tabs.firstIndex(where: { URL(string: tabURL($0))?.host == h }) { show(i); load(u) }
+        else { addTab(url: u) }
+    }
+    func openNav(_ k: NavKind) { if let u = k.page { openInTab(u) } }
+    /// Return in the Search or Ask row. Search always searches (no URL guessing); Ask builds the chat question URL.
+    @objc func navFieldSubmit(_ f: NavField) {
+        let q = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        let u = f.kind == .search ? searchURL(q) : AskComposer.askURL(q)
+        f.stringValue = ""
+        if let u = u { openInTab(u) }
+    }
     @objc func rowDouble() {
         let r = table.clickedRow
         if rows.indices.contains(r), case .folder(let f) = rows[r] { renameFolder(f) }

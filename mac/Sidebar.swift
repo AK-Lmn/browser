@@ -9,6 +9,7 @@ enum SB {
     static let gridGap: CGFloat = 6
     static let tileH: CGFloat = 40
     static let tileRadius: CGFloat = 10
+    static let navMinWidth: CGFloat = 200   // narrower sidebars hide the nav block
     static let rowH: CGFloat = 38
     static let rowRadius: CGFloat = 10
     static let iconSize: CGFloat = 16
@@ -70,7 +71,46 @@ final class Space {
     var color: SpaceColor { SpaceColor.named(colorName) }
 }
 
-enum Row { case folder(Folder), tab(Tab, Bool), newTab }   // Bool = indented (inside a folder)
+enum Row { case folder(Folder), tab(Tab, Bool), newTab, nav(NavKind) }   // Bool = indented (inside a folder)
+
+// Nav block under "New Tab | New Agent". Search and Ask take a line of text; the others open a page.
+enum NavKind: CaseIterable {
+    case search, ask, artifacts, scheduled, connectors
+    var symbol: String {
+        switch self {
+        case .search: return "magnifyingglass"
+        case .ask: return "text.bubble"
+        case .artifacts: return "square.on.square"
+        case .scheduled: return "clock"
+        case .connectors: return "powerplug"
+        }
+    }
+    var titleKey: String { "nav.\(self)" }
+    var tipKey: String { "tip.nav.\(self)" }
+    var isInput: Bool { self == .search || self == .ask }
+    /// Fixed page for the row that opens one. chat.flisk.si has no scheduled-tasks or connectors route, so both open its home.
+    var page: URL? {
+        switch self {
+        case .search, .ask: return nil
+        case .artifacts: return URL(string: "https://pages.flisk.si/")
+        case .scheduled, .connectors: return URL(string: "https://chat.flisk.si/")
+        }
+    }
+}
+
+/// Text field in a nav row; Return hands its text to App.navFieldSubmit.
+final class NavField: NSTextField {
+    let kind: NavKind
+    init(kind: NavKind, placeholder: String) {
+        self.kind = kind
+        super.init(frame: .zero)
+        placeholderString = placeholder; isBordered = false; drawsBackground = false; focusRingType = .none
+        font = .systemFont(ofSize: 13); textColor = .labelColor
+        lineBreakMode = .byTruncatingTail; translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityLabel(placeholder)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
 
 // MARK: tint layer under all content, over the vibrancy
 final class TintView: NSView {
@@ -280,6 +320,30 @@ final class RowCell: NSView {
             ])
             setAccessibilityRole(.group)
             return
+        case .nav(let k):
+            let g = RowCell.symbol(k.symbol, 15, .regular, .secondaryLabelColor)
+            addSubview(g)
+            NSLayoutConstraint.activate([
+                g.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), g.centerYAnchor.constraint(equalTo: centerYAnchor), g.widthAnchor.constraint(equalToConstant: 18),
+            ])
+            if k.isInput {
+                let f = NavField(kind: k, placeholder: L(k.titleKey))
+                f.target = app; f.action = #selector(App.navFieldSubmit(_:))
+                f.toolTip = L(k.tipKey); f.setAccessibilityHelp(L(k.tipKey))
+                addSubview(f)
+                NSLayoutConstraint.activate([
+                    f.leadingAnchor.constraint(equalTo: g.trailingAnchor, constant: 8), f.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+                    f.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ])
+            } else {
+                let l = label(L(k.titleKey), .regular, .labelColor)
+                addSubview(l)
+                NSLayoutConstraint.activate([
+                    l.leadingAnchor.constraint(equalTo: g.trailingAnchor, constant: 8), l.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    l.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+                ])
+                toolTip = L(k.tipKey); setAccessibilityLabel(L(k.titleKey))
+            }
         case .folder(let f):
             let g = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
             g.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor)
