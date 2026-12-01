@@ -8,7 +8,7 @@ import { homedir } from "os"
 const noOpen = () => !!process.env.BROWSER_CONTROL_NO_OPEN || !!process.env.BROWSER_CONTROL_SOCK
 
 export const OFF = "Agent Control is off: call the enable_agent_control tool (the user clicks Allow once in the browser app), or turn on Tools > Agent Control"
-const sockPath = () => process.env.BROWSER_CONTROL_SOCK || homedir() + "/Library/Application Support/browser/control.sock"
+export const controlSock = () => process.env.BROWSER_CONTROL_SOCK || homedir() + "/Library/Application Support/browser/control.sock"
 const MAX_OUT = 14000
 
 /** One request over the socket (newline JSON each way). Throws OFF when there is nothing to connect to. */
@@ -26,11 +26,11 @@ export async function rpc(req: Record<string, unknown>, timeoutMs = 80000): Prom
   // a full accept queue (many agents at once) refuses connections for a moment: retry briefly while the socket file exists
   for (let n = 0; ; n++) {
     try { return await rpc1(req, timeoutMs) }
-    catch (e) { if (String(e).includes(OFF) && existsSync(sockPath()) && n < 10) { await new Promise(r => setTimeout(r, 15 * (n + 1))); continue } throw e }
+    catch (e) { if (String(e).includes(OFF) && existsSync(controlSock()) && n < 10) { await new Promise(r => setTimeout(r, 15 * (n + 1))); continue } throw e }
   }
 }
 async function rpc1(req: Record<string, unknown>, timeoutMs: number): Promise<any> {
-  const path = sockPath()
+  const path = controlSock()
   const rid = ++seq
   req = { ...req, id: rid }
   if (!existsSync(path)) { await launchApp(); throw new Error(OFF) }
@@ -58,7 +58,7 @@ async function rpc1(req: Record<string, unknown>, timeoutMs: number): Promise<an
   })
 }
 
-const need = (r: any) => { if (!r || r.ok === false) throw new Error(String(r?.error ?? "Agent Control error")); return r }
+export const need = (r: any) => { if (!r || r.ok === false) throw new Error(String(r?.error ?? "Agent Control error")); return r }
 
 /** Runs `body` (JS statements, may `return` a value and `await`) in the page with A = args, and returns the JSON value. */
 async function page(a: any, body: string, args: unknown = {}): Promise<any> {
@@ -144,7 +144,7 @@ export const controlTools = [
 
 const handlers: Record<string, (a: any) => Promise<any>> = {
   async enable_agent_control() {
-    const ready = async () => { if (!existsSync(sockPath())) return false; try { need(await rpc({ op: "tabs" }, 5000)); return true } catch { return false } }
+    const ready = async () => { if (!existsSync(controlSock())) return false; try { need(await rpc({ op: "tabs" }, 5000)); return true } catch { return false } }
     if (await ready()) return "enabled"
     if (!noOpen()) { await launchApp(); await Bun.spawn(["open", "flisk-browser://agent-control?enable=1"]).exited }
     const deadline = Date.now() + (Number(process.env.BROWSER_CONTROL_POLL_MS) || 60000)

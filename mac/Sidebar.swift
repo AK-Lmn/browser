@@ -12,6 +12,7 @@ enum SB {
     static let navMinWidth: CGFloat = 200   // narrower sidebars hide the nav block
     static let rowH: CGFloat = 38
     static let rowRadius: CGFloat = 10
+    static let dividerInset: CGFloat = 4   // top of the 1 pt divider drawn above the New Tab | New Agent row
     static let iconSize: CGFloat = 16
     static let pinIconSize: CGFloat = 18
     static let footerH: CGFloat = 36
@@ -99,6 +100,8 @@ enum NavKind: CaseIterable {
 
 /// Text field in a nav row; Return hands its text to App.navFieldSubmit.
 final class NavField: NSTextField {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     let kind: NavKind
     init(kind: NavKind, placeholder: String) {
         self.kind = kind
@@ -130,6 +133,8 @@ final class TintView: NSView {
 
 // MARK: pinned grid
 final class PinTile: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     let tabID: UUID
     let favicon: NSImage?
     let letter: String
@@ -180,6 +185,8 @@ final class PinTile: NSView {
 }
 
 final class PinGridView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     override var isFlipped: Bool { true }
     func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: (Tab) -> NSMenu) {
         subviews.forEach { $0.removeFromSuperview() }
@@ -197,6 +204,8 @@ final class PinGridView: NSView {
 
 // MARK: split "New Tab | New Agent" row: two equal halves, each with hover and press states
 final class SplitHalf: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     var onClick: () -> Void
     var menuProvider: (() -> NSMenu?)?
     var hover = false { didSet { needsDisplay = true } }
@@ -257,6 +266,8 @@ final class SplitHalf: NSView {
 final class TabButton: NSButton { var tabID: UUID? }
 
 final class RowCell: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // the first click on an inactive window must work, not just activate it
+
     override var isFlipped: Bool { true }
     var hover = false { didSet { needsDisplay = true; closeBtn?.isHidden = !(hover || isCurrent) } }
     var isCurrent = false
@@ -272,7 +283,7 @@ final class RowCell: NSView {
     override func draw(_ r: NSRect) {
         if divider {
             NSColor.separatorColor.setFill()
-            NSRect(x: 9, y: 4, width: bounds.width - 18, height: 1).fill()
+            NSRect(x: 9, y: SB.dividerInset, width: bounds.width - 18, height: 1).fill()
         }
         if hover && !isCurrent {
             let top = divider ? bounds.height - SB.rowH : 0
@@ -311,14 +322,18 @@ final class RowCell: NSView {
             let line = NSView(); line.wantsLayer = true; line.translatesAutoresizingMaskIntoConstraints = false
             line.layer?.backgroundColor = NSColor.separatorColor.cgColor
             addSubview(half); addSubview(agent); addSubview(line)
-            let top = bottomAnchor
+            // The halves share the band under the divider, so their gaps above and below are equal.
+            let band = NSLayoutGuide()
+            addLayoutGuide(band)
             NSLayoutConstraint.activate([
+                band.topAnchor.constraint(equalTo: topAnchor, constant: SB.dividerInset + 1),
+                band.bottomAnchor.constraint(equalTo: bottomAnchor),
                 half.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), half.trailingAnchor.constraint(equalTo: centerXAnchor),
                 agent.leadingAnchor.constraint(equalTo: centerXAnchor), agent.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
                 half.heightAnchor.constraint(equalToConstant: SB.rowH - 4), agent.heightAnchor.constraint(equalToConstant: SB.rowH - 4),
-                half.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2), agent.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2),
+                half.centerYAnchor.constraint(equalTo: band.centerYAnchor), agent.centerYAnchor.constraint(equalTo: band.centerYAnchor),
                 line.centerXAnchor.constraint(equalTo: centerXAnchor), line.widthAnchor.constraint(equalToConstant: 1),
-                line.heightAnchor.constraint(equalToConstant: 16), line.centerYAnchor.constraint(equalTo: top, constant: -SB.rowH / 2),
+                line.heightAnchor.constraint(equalToConstant: 16), line.centerYAnchor.constraint(equalTo: band.centerYAnchor),
             ])
             setAccessibilityRole(.group)
             return
@@ -427,3 +442,6 @@ final class SpaceDotsView: NSView {
         }
     }
 }
+
+/// The sidebar's table: a click on an inactive window selects the row at once instead of only bringing the window forward.
+final class SidebarTable: NSTableView { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }

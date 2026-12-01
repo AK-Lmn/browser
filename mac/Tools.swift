@@ -13,12 +13,13 @@ final class ToolsPopover: NSPopover {
         behavior = .transient; animates = !reduceMotion
         let host = NSVisualEffectView()
         host.material = .popover; host.blendingMode = .behindWindow; host.state = .active
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 2
+        // The stack spans the popover edge to edge, so the hairline does too; rows inset themselves by 8 pt on each side.
+        stack.orientation = .vertical; stack.alignment = .centerX; stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(stack)
         NSLayoutConstraint.activate([
             host.widthAnchor.constraint(equalToConstant: 320),
-            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 8), stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -8),
+            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor), stack.trailingAnchor.constraint(equalTo: host.trailingAnchor),
             stack.topAnchor.constraint(equalTo: host.topAnchor, constant: 8), stack.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -8),
         ])
         let vc = NSViewController(); vc.view = host; contentViewController = vc
@@ -35,7 +36,7 @@ final class ToolsPopover: NSPopover {
     private func row(_ symbol: String, _ title: String, _ sub: String, _ shortcut: String, enabled: Bool = true, _ f: @escaping () -> Void) {
         let r = ListRow(symbol: symbol, title: title, subtitle: sub, trailing: keys(shortcut)) { [weak self] in self?.performClose(nil); f() }
         if !enabled { r.alphaValue = 0.4; r.onClick = nil }
-        stack.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        stack.addArrangedSubview(r); r.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
     }
     private func rebuild() {
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }

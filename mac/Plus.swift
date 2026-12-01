@@ -128,27 +128,62 @@ final class MeterRow: NSView {
         let icon = NSImageView(image: sym(symbol, 17) ?? NSImage()); icon.contentTintColor = Theme.text2
         icon.translatesAutoresizingMaskIntoConstraints = false
         let t = label(title, size: 15, weight: .semibold), s = label(subtitle, size: 12, color: Theme.text2)
-        let v = label(value, size: 15, weight: .semibold); v.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold); v.alignment = .right
+        let v = flushLabel(value, size: 15, weight: .semibold); v.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold); v.alignment = .right
         let bar = CapsuleBar(); bar.ratio = ratio; bar.color = warn ? Theme.warn : Theme.ok
         bar.isHidden = !showBar
         bar.translatesAutoresizingMaskIntoConstraints = false
         s.lineBreakMode = .byTruncatingTail
+        // The title and subtitle are one block, centred on the icon by a layout guide; the value shares the title's baseline.
+        let block = NSLayoutGuide(); addLayoutGuide(block)
         [icon, t, s, v, bar].forEach(addSubview)
         s.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 52),
             icon.leadingAnchor.constraint(equalTo: leadingAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 22),
-            t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12), t.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            block.centerYAnchor.constraint(equalTo: centerYAnchor),
+            t.topAnchor.constraint(equalTo: block.topAnchor), s.bottomAnchor.constraint(equalTo: block.bottomAnchor),
+            t.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
             s.leadingAnchor.constraint(equalTo: t.leadingAnchor), s.topAnchor.constraint(equalTo: t.bottomAnchor, constant: 1),
             s.trailingAnchor.constraint(lessThanOrEqualTo: bar.leadingAnchor, constant: -10),
-            v.trailingAnchor.constraint(equalTo: trailingAnchor), v.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            v.trailingAnchor.constraint(equalTo: trailingAnchor), v.firstBaselineAnchor.constraint(equalTo: t.firstBaselineAnchor),
             v.leadingAnchor.constraint(greaterThanOrEqualTo: t.trailingAnchor, constant: 8),
             bar.trailingAnchor.constraint(equalTo: trailingAnchor), bar.topAnchor.constraint(equalTo: v.bottomAnchor, constant: 5),
             bar.widthAnchor.constraint(equalToConstant: 96), bar.heightAnchor.constraint(equalToConstant: 6),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A label cell whose text starts at the frame's edges. NSTextFieldCell insets its text 2 pt on each side, so a label's
+/// frame and its visible text disagree by that much; this cell removes the inset so the frame is the text.
+final class FlushLabelCell: NSTextFieldCell {
+    override func drawingRect(forBounds r: NSRect) -> NSRect { flush(super.drawingRect(forBounds: r), r) }
+    override func titleRect(forBounds r: NSRect) -> NSRect { flush(super.titleRect(forBounds: r), r) }
+    private func flush(_ x: NSRect, _ r: NSRect) -> NSRect { NSRect(x: r.minX, y: x.minY, width: r.width, height: x.height) }
+}
+
+/// A label whose frame is its visible text: no cell inset (FlushLabelCell) and no alignment inset, so Auto Layout edges
+/// and the frame agree. NSTextField insets both by 2 pt on each side.
+final class FlushField: NSTextField {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+}
+
+func flushLabel(_ s: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, color: NSColor = Theme.text) -> NSTextField {
+    let f = FlushField(labelWithString: s)
+    f.font = .systemFont(ofSize: size, weight: weight); f.textColor = color
+    f.translatesAutoresizingMaskIntoConstraints = false; f.lineBreakMode = .byTruncatingTail
+    let c = FlushLabelCell(textCell: s)
+    c.font = f.font; c.textColor = color; c.lineBreakMode = .byTruncatingTail; c.isEditable = false; c.isSelectable = false
+    c.isBordered = false; c.drawsBackground = false; c.isScrollable = false; c.wraps = false
+    f.cell = c
+    return f
+}
+
+/// A switch whose frame is its alignment rect. NSSwitch insets its alignment rect 2 pt inside its frame, so Auto Layout
+/// edges and the frame disagree; with no insets, the frame sits on the constraint edge.
+final class FlatSwitch: NSSwitch {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 }
 
 final class ChipButton: Pressable {
@@ -232,7 +267,7 @@ final class AskComposer: Surface, NSTextViewDelegate {
     var onSend: ((String) -> Void)?
     let text = NSTextView()
     private let scroll = NSScrollView()
-    private let placeholder = label(L("plus.ask_ph", ["host": "chat.flisk.si"]), size: 14, color: Theme.text2)
+    private let placeholder = flushLabel(L("plus.ask_ph", ["host": "chat.flisk.si"]), size: 14, color: Theme.text2)
     private let send = Pressable()
     private var arrow: NSImageView!
     private var h: NSLayoutConstraint!
@@ -379,7 +414,7 @@ final class PlusPopover: NSPopover {
         for r in [r1] { r.distribution = .fillEqually; r.spacing = 6; r.translatesAutoresizingMaskIntoConstraints = false; full(r) }
 
         // C: rows. Each row does one thing; rows that had no working target were removed.
-        let sw = NSSwitch(); sw.state = blocking ? .on : .off; sw.target = self; sw.action = #selector(flip(_:)); blockSwitch = sw
+        let sw = FlatSwitch(); sw.state = blocking ? .on : .off; sw.target = self; sw.action = #selector(flip(_:)); blockSwitch = sw
         full(ListRow(symbol: "puzzlepiece.extension", title: L("plus.mcp_setup"), subtitle: L("plus.mcp_setup_sub"), trailing: nil) { [weak self] in
             self?.performClose(nil); self?.app.showMCP() })
         full(ListRow(symbol: "shield", title: L("plus.block"), subtitle: blocking ? L("plus.block_on", ["n": App.trackerDomains.count]) : L("plus.block_off"), trailing: sw, keycaps: ["\u{2318}", "B"]) { [weak self] in
