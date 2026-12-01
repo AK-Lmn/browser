@@ -77,6 +77,14 @@ final class Tab {
     var faviconHost = ""
     let device = DeviceState()   // device preview, session only
     var pending: URL?   // restored tab: load only when first shown (keeps startup light)
+    private var findStore: FindBar?
+    /// This tab's find bar, made on first Cmd+F. It is hidden whenever the tab is left (App.show).
+    var find: FindBar {
+        if let f = findStore { return f }
+        let f = FindBar(page: { [weak self] in self?.webIfLoaded })
+        findStore = f; return f
+    }
+    var findIfMade: FindBar? { findStore }
 }
 
 final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigationDelegate, NSTableViewDataSource, NSTableViewDelegate {
@@ -608,6 +616,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         return out
     }
+    @objc func showFind() { tab.find.open(in: container) }
+    @objc func findNext() { tab.find.step(backwards: false, in: container) }
+    @objc func findPrevious() { tab.find.step(backwards: true, in: container) }
     @objc func reloadOrStop() { if tab.web.isLoading { tab.web.stopLoading() } else { reloadPage() } }
 
     func buildMenu() {
@@ -670,6 +681,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let editItem = NSMenuItem(title: L("menu.edit"), action: nil, keyEquivalent: ""); main.addItem(editItem); let em = NSMenu(title: L("menu.edit")); editItem.submenu = em
         item(em, L("menu.cut"), Selector(("cut:")), "x"); item(em, L("menu.copy"), Selector(("copy:")), "c")
         item(em, L("menu.paste"), Selector(("paste:")), "v"); item(em, L("menu.select_all"), Selector(("selectAll:")), "a")
+        em.addItem(.separator())
+        item(em, L("menu.find"), #selector(showFind), "f")
+        item(em, L("menu.find_next"), #selector(findNext), "g")
+        item(em, L("menu.find_prev"), #selector(findPrevious), "g", [.command, .shift])
         NSApp.mainMenu = main
     }
 
@@ -690,6 +705,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func show(_ i: Int) {
         guard tabs.indices.contains(i) else { return }
         dropPreview()
+        if tabs.indices.contains(cur) { tabs[cur].findIfMade?.hide() }
         container.subviews.forEach { $0.removeFromSuperview() }
         cur = i
         if tab.space != curSpace.id, let s = spaces.first(where: { $0.id == tab.space }) { curSpace = s; tint.set(s.color.color, animated: true) }
