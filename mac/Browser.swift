@@ -101,6 +101,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var plusBtn: NSButton!
     var tipScheduled = false
     let table = SidebarTable()
+    var trustedAsk: URL?   // the Ask URL our own Ask box just made; see loadSingle
     var markedRows: [UUID] = []   // tab rows selected with shift-click, in list order
     var rowAnchor: UUID?
     let tint = TintView()
@@ -578,7 +579,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func openAsk(_ q: String) {
         let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.contains("://") || (!t.contains(" ") && t.contains(".")) { addTab(url: resolve(t)); return }
-        if let u = AskComposer.askURL(t) { addTab(url: u) }
+        if let u = AskComposer.askURL(t) { trustedAsk = u; addTab(url: u) }
     }
     func openChip(_ base: String, _ q: String) {
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
@@ -914,6 +915,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let q = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         let u = f.kind == .search ? searchURL(q) : AskComposer.askURL(q)
+        if f.kind == .ask { trustedAsk = u }
         f.stringValue = ""
         if let u = u { openInTab(u) }
     }
@@ -1171,7 +1173,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             var c = URLComponents(string: "http://127.0.0.1:7777/")!
             c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
             tab.web.load(URLRequest(url: c.url!))
-        } else { tab.web.load(URLRequest(url: u)) }
+        } else {
+            var req = URLRequest(url: u)
+            // chat.flisk.si sends an Ask question at once only when the request says it came from this browser's own Ask box. A link
+            // on a page cannot add a header to a navigation, and a pasted address never matches trustedAsk, so only our Ask UI gets it.
+            if let t = trustedAsk, t == u { req.setValue("1", forHTTPHeaderField: "X-Flisk-Browser"); trustedAsk = nil }
+            tab.web.load(req)
+        }
     }
     // MARK: parallel preload: Bun preview first, then WebKit takes over
     /// Polls the engine in the background (never blocks the window); any HTTP answer means it is listening.
