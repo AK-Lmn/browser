@@ -835,6 +835,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if let r = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false }) { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
         else { table.deselectAll(nil) }
         let pins = visible.filter { $0.pinned }
+        for t in pins where t.pinnedURL != nil && t.faviconHost != safeHost(t.pinnedURL?.host ?? "") { fetchFavicon(t) }   // once per tile: the cache answers it, else one request to the pinned host
         gridH.constant = SB.gridHeight(pins.count)
         sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
         grid.set(pins.map { ($0, $0 === me) }, onClick: { [weak self] t in if let i = self?.idx(t.id) { self?.show(i) } }, menu: { self.tabMenu($0) }, selectionMenu: { self.pinSelectionMenu($0) })
@@ -1096,27 +1097,34 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func fetchFavicon(_ t: Tab) {
         guard !t.isPrivate else { return }   // no icon fetch: it would use URLSession.shared and the favicon cache on disk
-        guard let u = URL(string: t.shown), u.scheme?.hasPrefix("http") == true, let h = u.host else { return }
+        // a pinned tab shows the icon of the site it is pinned to, not of whatever page it last navigated to (a Gmail pin that
+        // redirected to the sign-in page must not wear the Accounts icon); that icon is the pinned host's own /favicon.ico
+        let src = t.pinned ? (t.pinnedURL ?? URL(string: t.shown)) : URL(string: t.shown)
+        guard let u = src, u.scheme?.hasPrefix("http") == true, let h = u.host else { return }
         let k = safeHost(h)
         if t.faviconHost == k { return }
         t.faviconHost = k
-        if let i = faviconCache[k] { t.favicon = i; reloadSidebar(); return }
+        if let i = faviconCache[k] ?? NSImage(contentsOf: faviconDir.appendingPathComponent(k + ".png")) { faviconCache[k] = i; t.favicon = i; reloadSidebar(); return }
+        if t.pinned { fetchIcon(from: URL(string: "\(u.scheme!)://\(h)/favicon.ico")!, key: k, tab: t); return }
         t.web.evaluateJavaScript("(document.querySelector('link[rel~=icon]')||{}).href||''") { [weak self, weak t] r, _ in
             guard let self = self, let t = t else { return }
             var icon = URL(string: "\(u.scheme!)://\(h)/favicon.ico")!
             if let s = r as? String, let x = URL(string: s), x.scheme?.hasPrefix("http") == true, x.host != "127.0.0.1" { icon = x }
-            URLSession.shared.dataTask(with: icon) { data, _, _ in
-                guard let data = data, let img = NSImage(data: data), img.size.width > 0 else { return }
-                DispatchQueue.main.async {
-                    self.faviconCache[k] = img; t.favicon = img
-                    try? FileManager.default.createDirectory(at: self.faviconDir, withIntermediateDirectories: true)
-                    if let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
-                        try? png.write(to: self.faviconDir.appendingPathComponent(k + ".png"))
-                    }
-                    self.reloadSidebar()
-                }
-            }.resume()
+            self.fetchIcon(from: icon, key: k, tab: t)
         }
+    }
+    func fetchIcon(from icon: URL, key k: String, tab t: Tab) {
+        URLSession.shared.dataTask(with: icon) { data, _, _ in
+            guard let data = data, let img = NSImage(data: data), img.size.width > 0 else { return }
+            DispatchQueue.main.async {
+                self.faviconCache[k] = img; t.favicon = img
+                try? FileManager.default.createDirectory(at: self.faviconDir, withIntermediateDirectories: true)
+                if let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: self.faviconDir.appendingPathComponent(k + ".png"))
+                }
+                self.reloadSidebar()
+            }
+        }.resume()
     }
 
     // MARK: navigation

@@ -160,7 +160,7 @@ extension AgentControl {
             let ids = app.grid.marked; app.grid.clearSelection(); app.closePinned(ids)
             return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(["ok": true, "closed": marked, "pins_left": app.visible.filter { $0.pinned }.count]) }
         }
-        done(["ok": true, "pins": pins.count, "marked": marked])
+        done(["ok": true, "pins": pins.count, "marked": marked, "hosts": pins.map { "\(URL(string: $0.pinnedURL?.absoluteString ?? $0.shown)?.host ?? "?") icon:\($0.faviconHost) loaded:\($0.webIfLoaded != nil)" }])
     }
 
     /// A real mouse click (down and up NSEvents through the window) on pinned tile `index`, with `shift` / `cmd` held, or a Delete key press
