@@ -4,14 +4,36 @@
 import { existsSync } from "fs"
 import { homedir } from "os"
 
-export const OFF = "Agent Control is off: open the browser app, Tools > Agent Control"
+// Tests set BROWSER_CONTROL_SOCK / BROWSER_CONTROL_NO_OPEN so nothing launches the real app.
+const noOpen = () => !!process.env.BROWSER_CONTROL_NO_OPEN || !!process.env.BROWSER_CONTROL_SOCK
+
+export const OFF = "Agent Control is off: call the enable_agent_control tool (the user clicks Allow once in the browser app), or turn on Tools > Agent Control"
 const sockPath = () => process.env.BROWSER_CONTROL_SOCK || homedir() + "/Library/Application Support/browser/control.sock"
 const MAX_OUT = 14000
 
 /** One request over the socket (newline JSON each way). Throws OFF when there is nothing to connect to. */
+/** Starts the browser app when it is not running, so the user sees it and can click Allow. Best effort. */
+export async function launchApp(): Promise<void> {
+  if (noOpen()) return
+  try {
+    const running = Bun.spawnSync(["pgrep", "-f", "browser.app/Contents/MacOS/browser"]).exitCode === 0
+    if (!running) await Bun.spawn(["open", "-a", "browser"]).exited
+  } catch {}
+}
+
+let seq = 0
 export async function rpc(req: Record<string, unknown>, timeoutMs = 80000): Promise<any> {
+  // a full accept queue (many agents at once) refuses connections for a moment: retry briefly while the socket file exists
+  for (let n = 0; ; n++) {
+    try { return await rpc1(req, timeoutMs) }
+    catch (e) { if (String(e).includes(OFF) && existsSync(sockPath()) && n < 10) { await new Promise(r => setTimeout(r, 15 * (n + 1))); continue } throw e }
+  }
+}
+async function rpc1(req: Record<string, unknown>, timeoutMs: number): Promise<any> {
   const path = sockPath()
-  if (!existsSync(path)) throw new Error(OFF)
+  const rid = ++seq
+  req = { ...req, id: rid }
+  if (!existsSync(path)) { await launchApp(); throw new Error(OFF) }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let settled = false
@@ -25,7 +47,7 @@ export async function rpc(req: Record<string, unknown>, timeoutMs = 80000): Prom
           chunks.push(Buffer.from(d))
           const all = Buffer.concat(chunks), i = all.indexOf(10)
           if (i < 0) return
-          end(() => { try { resolve(JSON.parse(all.subarray(0, i).toString("utf8"))) } catch { reject(new Error("bad reply from Agent Control")) } })
+          end(() => { try { const r = JSON.parse(all.subarray(0, i).toString("utf8")); if (r.id !== rid) reject(new Error("reply for another request")); else resolve(r) } catch { reject(new Error("bad reply from Agent Control")) } })
           s.end()
         },
         close() { end(() => reject(new Error("Agent Control closed the connection"))) },
@@ -77,6 +99,8 @@ const selProps = {
 }
 
 export const controlTools = [
+  { name: "enable_agent_control", description: "Ask the user to let agents drive the browser app: launches the app if needed and opens flisk-browser://agent-control?enable=1, which shows one Allow sheet in the app. Waits up to 60 s for the click and returns 'enabled' or 'waiting for the user to click Allow in the browser app'. Nothing is enabled without that click.",
+    inputSchema: { type: "object", properties: {} } },
   { name: "list_tabs", description: "List the tabs of the browser app's main window with the ids the other page tools take as `tab`. Needs Tools > Agent Control turned on in the app.",
     inputSchema: { type: "object", properties: {} } },
   { name: "get_dom_outline", description: "Compact outline of the real page (landmarks, headings, forms, links, buttons, inputs) with stable CSS selectors and visible text. Cheaper than a screenshot. If `url` is given it opens a new tab (or navigates `tab`) first.",
@@ -95,9 +119,38 @@ export const controlTools = [
     inputSchema: { type: "object", properties: { checks: { type: "array", items: { type: "object" } }, ...tabProp }, required: ["checks"] } },
   { name: "accessibility_snapshot", description: "Compact accessibility tree of the real page (roles, names, states such as checked, disabled, expanded). If `url` is given it opens a new tab (or navigates `tab`) first.",
     inputSchema: { type: "object", properties: { url: { type: "string" }, ...tabProp } } },
+  { name: "open_tab", description: "Open a background tab for this agent (not in the user's sidebar, never takes focus). `isolated` (default true) gives it its own non-persistent cookie/localStorage store so parallel agents do not share state; isolated:false shares the user's logged-in profile. `html` loads a fixture page (isolated only). Returns the tab id to pass as `tab`. Capped (64 by default) and idle tabs are reaped.",
+    inputSchema: { type: "object", properties: { url: { type: "string" }, html: { type: "string" }, isolated: { type: "boolean" } } } },
+  { name: "close_tab", description: "Close a tab opened with open_tab.", inputSchema: { type: "object", properties: { tab: { type: "string" } }, required: ["tab"] } },
+  { name: "page_text", description: "Visible text of the page or of one element, capped (default 4000 chars).",
+    inputSchema: { type: "object", properties: { selector: { type: "string" }, max_chars: { type: "number" }, ...tabProp } } },
+  { name: "eval", description: "Run JavaScript in the page as an async function body (use `return`). The result is returned as JSON, capped at 4000 chars.",
+    inputSchema: { type: "object", properties: { js: { type: "string" }, ...tabProp }, required: ["js"] } },
+  { name: "get_storage", description: "Read cookies (JS-visible), localStorage and sessionStorage of the page, values cut, for state asserts. `key` filters by substring.",
+    inputSchema: { type: "object", properties: { key: { type: "string" }, ...tabProp } } },
+  { name: "screenshot", description: "PNG screenshot of the page as an image. Costs more than the text tools: use only when the layout matters. `region` is [x,y,w,h] in page pixels, `scale` 0.1-1 (default 0.5).",
+    inputSchema: { type: "object", properties: { region: { type: "array", items: { type: "number" } }, scale: { type: "number" }, ...tabProp } } },
+  { name: "key", description: "Press keys in the page on the focused element: space separated, e.g. \"Tab Tab Enter\", \"Shift+Tab\", or single characters to type.",
+    inputSchema: { type: "object", properties: { keys: { type: "string" }, ...tabProp }, required: ["keys"] } },
+  { name: "run_steps", description: "Run several steps on one tab in one call and stop at the first failure; returns a compact trace. Each step is {do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...that tool's arguments}, e.g. {do:'fill',fields:{...},submit:true}, {do:'wait',text:'Done'}, {do:'assert',checks:[...]}. Max 40 steps.",
+    inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" } }, ...tabProp }, required: ["steps"] } },
+  { name: "app_state", description: "State of the browser app itself: tabs, spaces, layout, sidebar, popovers, sheets and pickers that are open.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_controls", description: "Labels of the app's visible buttons and controls (the accessibility labels press_control takes). Capped at 150.", inputSchema: { type: "object", properties: {} } },
+  { name: "press_control", description: "Press one of the app's own visible controls by accessibility label (exact, else substring) and return what visibly changed in the app.",
+    inputSchema: { type: "object", properties: { label: { type: "string" } }, required: ["label"] } },
+  { name: "menu", description: "Perform a main-menu item by title path, e.g. \"Tools>Layout\" or \"Tab>New Tab\". Quit is refused. Returns what visibly changed.",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
 ]
 
-const handlers: Record<string, (a: any) => Promise<string>> = {
+const handlers: Record<string, (a: any) => Promise<any>> = {
+  async enable_agent_control() {
+    const ready = async () => { if (!existsSync(sockPath())) return false; try { need(await rpc({ op: "tabs" }, 5000)); return true } catch { return false } }
+    if (await ready()) return "enabled"
+    if (!noOpen()) { await launchApp(); await Bun.spawn(["open", "flisk-browser://agent-control?enable=1"]).exited }
+    const deadline = Date.now() + (Number(process.env.BROWSER_CONTROL_POLL_MS) || 60000)
+    while (Date.now() < deadline) { await new Promise(r => setTimeout(r, 400)); if (await ready()) return "enabled" }
+    return "waiting for the user to click Allow in the browser app"
+  },
   async list_tabs() {
     const r = need(await rpc({ op: "tabs" }))
     if (!r.tabs.length) return "No tabs."
@@ -184,7 +237,63 @@ const handlers: Record<string, (a: any) => Promise<string>> = {
     const o = await page(a, "return __fb.tree({ax:true,sel:false,cap:250,maxDepth:30})")
     return clip(`# ${o.title}\n${o.url}\n` + o.lines.join("\n") + (o.truncated ? `\n[truncated: ${o.lines.length} of ${o.total} nodes shown]` : ""))
   },
+
+  async open_tab(a) {
+    const r = need(await rpc({ op: "open_tab", url: a.url, html: a.html, isolated: a.isolated, timeout_ms: 20000 }))
+    return j({ tab: r.tab, url: r.url, title: r.title, isolated: r.isolated, loading: r.loading })
+  },
+  async close_tab(a) { return j(need(await rpc({ op: "close_tab", tab: a.tab }))) },
+  async page_text(a) {
+    const o = await page(a, "return __fb.pageText(A.s,A.m)", { s: a.selector ?? "", m: Math.min(Number(a.max_chars) || 4000, 12000) })
+    if (o.ok === false) throw new Error(o.error)
+    return clip(o.text + (o.truncated ? `\n[truncated: ${o.chars} chars on the page]` : ""))
+  },
+  async eval(a) {
+    if (!a.js) throw new Error("js is required")
+    const v = await page(a, a.js)
+    const t = JSON.stringify(v)
+    return t.length > 4000 ? t.slice(0, 4000) + `\n[truncated at 4000 of ${t.length} chars]` : t ?? "null"
+  },
+  async get_storage(a) { return j(await page(a, "return __fb.storage(A)", { key: a.key ?? "" })) },
+  async screenshot(a) {
+    const r = need(await rpc({ op: "screenshot", tab: a.tab, region: a.region, scale: a.scale }))
+    return { text: `screenshot ${r.width}x${r.height}`, image: { data: r.png, mimeType: "image/png" } } as any
+  },
+  async key(a) { return j(await page(a, "return __fb.key(A.k)", { k: String(a.keys ?? "") })) },
+  async run_steps(a) {
+    if (!Array.isArray(a.steps) || !a.steps.length) throw new Error("steps must be a non-empty array")
+    if (a.steps.length > 40) throw new Error("at most 40 steps")
+    const trace: any[] = []
+    const kinds: Record<string, string> = { click: "click", fill: "fill_form", wait: "wait_for", assert: "assert_text_or_state", key: "key", text: "page_text", eval: "eval" }
+    for (let i = 0; i < a.steps.length; i++) {
+      const { do: kind, ...rest } = a.steps[i] ?? {}
+      const tool = kinds[kind]
+      if (!tool) { trace.push({ i, do: kind, ok: false, note: "unknown step; use " + Object.keys(kinds).join(", ") }); return j({ ok: false, failed_at: i, trace }) }
+      let out: string
+      try { out = await handlers[tool]({ ...rest, tab: a.tab }) }
+      catch (e) { trace.push({ i, do: kind, ok: false, note: String(e).replace(/^Error: /, "").slice(0, 200) }); return j({ ok: false, failed_at: i, trace }) }
+      let ok = true, note = ""
+      try {
+        const r = JSON.parse(out)
+        if (kind === "click") { ok = r.ok !== false; note = ok ? `${r.url}${r.navigated ? " (navigated)" : ""} +${r.diff?.added.length ?? 0} -${r.diff?.removed.length ?? 0}` : r.error }
+        else if (kind === "fill") { ok = r.fields.every((f: any) => f.ok); note = ok ? `${r.fields.length} fields${r.validation?.length ? ", validation: " + r.validation.map((v: any) => v.message).join("; ") : ""}${r.submitted ? ", submitted -> " + r.url : ""}` : r.fields.filter((f: any) => !f.ok).map((f: any) => `${f.selector}: ${f.error}`).join("; ") }
+        else if (kind === "wait") { ok = r.met; note = `${r.elapsed_ms} ms` }
+        else if (kind === "assert") { ok = r.pass; note = ok ? `${r.passed} passed` : r.results.filter((x: any) => !x.pass).map((x: any) => JSON.stringify(x.check) + " actual " + JSON.stringify(x.actual)).join("; ") }
+        else note = out.slice(0, 120)
+      } catch { note = out.slice(0, 120) }
+      trace.push({ i, do: kind, ok, note })
+      if (!ok) return j({ ok: false, failed_at: i, trace })
+    }
+    return j({ ok: true, steps: trace.length, trace })
+  },
+  async app_state() { return j(need(await rpc({ op: "app_state" })).state) },
+  async list_controls() {
+    const r = need(await rpc({ op: "list_controls" }))
+    return clip(r.controls.map((c: any) => c.label + (c.enabled ? "" : " (disabled)")).join("\n") + (r.truncated ? `\n[truncated: 150 of ${r.total}]` : ""))
+  },
+  async press_control(a) { const r = need(await rpc({ op: "press_control", label: a.label })); return j({ pressed: r.pressed, effect: r.effect }) },
+  async menu(a) { const r = need(await rpc({ op: "menu", path: a.path })); return j({ performed: r.performed, effect: r.effect }) },
 }
 
 export const isControlTool = (n: string) => n in handlers
-export const callControl = (n: string, a: any) => handlers[n](a ?? {})
+export const callControl = (n: string, a: any): Promise<any> => handlers[n](a ?? {})

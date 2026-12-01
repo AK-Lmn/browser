@@ -31,7 +31,7 @@ async function fetchMd(u: string) {
   return `# ${r.finalUrl.href}\n\n${warn}${md}`
 }
 
-async function call(name: string, a: any): Promise<string> {
+async function call(name: string, a: any): Promise<string | { text: string; image: { data: string; mimeType: string } }> {
   if (isControlTool(name)) return callControl(name, a)
   if (name === "fetch_page") return fetchMd(String(a.url))
   if (name === "search") return fetchMd(SEARCH + encodeURIComponent(String(a.query)))
@@ -64,7 +64,7 @@ async function handle(m: any) {
     if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} })
     if (method === "tools/list") return send({ jsonrpc: "2.0", id, result: { tools } })
     if (method === "tools/call") {
-      try { const text = await call(params.name, params.arguments ?? {}); return send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }) }
+      try { const out = await call(params.name, params.arguments ?? {}); const content = typeof out === "string" ? [{ type: "text", text: out }] : [{ type: "text", text: out.text }, { type: "image", data: out.image.data, mimeType: out.image.mimeType }]; return send({ jsonrpc: "2.0", id, result: { content } }) }
       catch (e) { return send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: String(e) }] } }) }
     }
     send({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found: " + method } })
