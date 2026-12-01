@@ -34,6 +34,13 @@ final class AgentControl {
     private var listenFD: Int32 = -1
     private var generation = 0
     private var clients = Set<Int32>()
+    /// Tabs opened by open_tab. They are not in the user's tab list or sidebar and live in an off-screen panel (AgentControlOps.swift).
+    var agentTabs: [String: AgentTab] = [:]   // main thread only
+    private var queueBusy = Set<String>()
+    private var queued: [String: [(@escaping () -> Void) -> Void]] = [:]
+    var reaper: Timer?
+    static var maxTabs: Int = Int(ProcessInfo.processInfo.environment["BROWSER_AGENT_MAX_TABS"] ?? "") ?? 64
+    static var idleSeconds: Double = Double(ProcessInfo.processInfo.environment["BROWSER_AGENT_IDLE_SEC"] ?? "") ?? 600
     var isOn: Bool { lock.lock(); defer { lock.unlock() }; return listenFD >= 0 }
 
     /// The main window's App. Private windows have their own App instances and are never reachable from here.
@@ -76,11 +83,12 @@ final class AgentControl {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         umask(old)
-        guard bound == 0, listen(fd, 8) == 0 else { close(fd); unlink(path); NSLog("agent control: cannot listen"); return }
+        guard bound == 0, listen(fd, 1024) == 0 else { close(fd); unlink(path); NSLog("agent control: cannot listen"); return }
         chmod(path, 0o600)
         lock.lock(); listenFD = fd; generation += 1; let gen = generation; lock.unlock()
         AgentControl.install(in: app.config.userContentController)   // pages loaded from now on record console and network
         DispatchQueue.global(qos: .utility).async { [weak self] in self?.acceptLoop(fd, gen) }
+        DispatchQueue.main.async { [self] in startReaper() }
     }
 
     private func stop() {
@@ -89,6 +97,7 @@ final class AgentControl {
         let open = clients; clients = []
         lock.unlock()
         guard fd >= 0 else { return }
+        DispatchQueue.main.async { [self] in closeAllAgentTabs() }
         open.forEach { shutdown($0, SHUT_RDWR) }
         close(fd)
         unlink(AgentControl.socketURL.path)
@@ -154,17 +163,33 @@ final class AgentControl {
         close(c)
     }
 
+    // MARK: per-key serial queue (main thread): ops on one tab run one at a time, in order; different tabs run in parallel
+
+    func enqueue(_ key: String, _ job: @escaping (@escaping () -> Void) -> Void) {
+        queued[key, default: []].append(job); pump(key)
+    }
+    private func pump(_ key: String) {
+        guard !queueBusy.contains(key), var q = queued[key], !q.isEmpty else { return }
+        let job = q.removeFirst(); queued[key] = q.isEmpty ? nil : q
+        queueBusy.insert(key)
+        var finished = false
+        job { [self] in
+            guard !finished else { return }
+            finished = true; queueBusy.remove(key); pump(key)
+        }
+    }
+
     // MARK: ops (main thread)
 
-    private static func fail(_ msg: String) -> [String: Any] { ["ok": false, "error": msg] }
+    static func fail(_ msg: String) -> [String: Any] { ["ok": false, "error": msg] }
 
-    private static func resolveTab(_ app: App, _ id: String?) -> (Tab?, String?) {
+    static func resolveTab(_ app: App, _ id: String?) -> (Tab?, String?) {
         if app.isPrivate { return (nil, "Agent Control does not work in private windows") }
         guard !app.tabs.isEmpty else { return (nil, "no tabs") }
         let t: Tab
         if let id = id, !id.isEmpty {
             let q = id.lowercased()
-            let m = app.tabs.filter { $0.id.uuidString.lowercased().hasPrefix(q) }
+            let m = (app.tabs + shared.agentTabs.values.map { $0.tab }).filter { $0.id.uuidString.lowercased().hasPrefix(q) }
             if m.count > 1 { return (nil, "tab id \(id) is ambiguous") }
             guard let f = m.first else { return (nil, "unknown tab \(id); use list_tabs") }
             t = f
@@ -176,9 +201,25 @@ final class AgentControl {
         return (t, nil)
     }
 
-    private static func url(of t: Tab, _ app: App) -> String { t.webIfLoaded?.url?.absoluteString ?? app.tabURL(t) }
+    static func url(of t: Tab, _ app: App) -> String { t.webIfLoaded?.url?.absoluteString ?? app.tabURL(t) }
 
+    /// Entry for every request: tab ops queue per tab (race-free, in order), app ops queue together, open_tab and tabs run at once.
     static func perform(_ o: [String: Any], _ done: @escaping ([String: Any]) -> Void) {
+        guard let app = mainApp, shared.isOn else { return done(fail("Agent Control is off")) }
+        let op = o["op"] as? String ?? ""
+        if ["tabs", "open", "open_tab"].contains(op) { return performCore(o, done) }
+        let key: String
+        if ["app_state", "list_controls", "press_control", "menu"].contains(op) { key = "app" }
+        else {
+            let (t, err) = resolveTab(app, o["tab"] as? String)
+            guard let tab = t else { return done(fail(err ?? "no tab")) }
+            key = tab.id.uuidString
+            shared.agentTabs.values.first { $0.tab === tab }?.lastUsed = Date()
+        }
+        shared.enqueue(key) { fin in performCore(o) { r in fin(); done(r) } }
+    }
+
+    static func performCore(_ o: [String: Any], _ done: @escaping ([String: Any]) -> Void) {
         guard let app = mainApp, shared.isOn else { return done(fail("Agent Control is off")) }
         let op = o["op"] as? String ?? ""
         if op == "tabs" {
@@ -186,7 +227,15 @@ final class AgentControl {
                 ["id": String(t.id.uuidString.lowercased().prefix(8)), "index": i, "current": i == app.cur, "url": url(of: t, app),
                  "title": t.title, "loading": t.webIfLoaded?.isLoading ?? false, "pinned": t.pinned, "loaded": t.webIfLoaded != nil && t.pending == nil]
             }
-            return done(["ok": true, "tabs": rows])
+            var agent: [[String: Any]] = []
+            for a in shared.agentTabs.values {
+                let w = a.tab.webIfLoaded
+                var row: [String: Any] = ["id": a.id, "index": -1, "current": false, "url": url(of: a.tab, app), "title": w?.title ?? ""]
+                row["loading"] = w?.isLoading ?? false; row["pinned"] = false; row["loaded"] = true
+                row["agent"] = true; row["isolated"] = a.isolated
+                agent.append(row)
+            }
+            return done(["ok": true, "tabs": rows + agent])
         }
         let openTimeout = min(max((o["timeout_ms"] as? Double) ?? 15000, 100), 60000) / 1000
         if op == "open" {
@@ -197,6 +246,7 @@ final class AgentControl {
             let t = app.tab
             return waitLoaded(t, app, timeout: openTimeout, grace: 0.3, done)
         }
+        if performAppOp(op, o, app, done) { return }
         let (tabOpt, err) = resolveTab(app, o["tab"] as? String)
         guard let t = tabOpt else { return done(fail(err ?? "no tab")) }
         let timeout = min(max((o["timeout_ms"] as? Double) ?? 15000, 100), 60000) / 1000
@@ -206,8 +256,11 @@ final class AgentControl {
             guard let s = o["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else {
                 return done(fail("url must be an absolute http(s) URL"))
             }
-            if let i = app.tabs.firstIndex(where: { $0 === t }), i != app.cur { app.show(i) }
-            app.load(u)
+            if shared.agentTabs.values.contains(where: { $0.tab === t }) { t.web.load(URLRequest(url: u)) }
+            else {
+                if let i = app.tabs.firstIndex(where: { $0 === t }), i != app.cur { app.show(i) }
+                app.load(u)
+            }
             waitLoaded(t, app, timeout: timeout, grace: 0.3, done)
         case "settle":
             waitLoaded(t, app, timeout: timeout, grace: 0.05, done)
@@ -233,14 +286,14 @@ final class AgentControl {
         }
     }
 
-    private static func ensureHelpers(_ w: WKWebView, _ then: @escaping () -> Void) {
+    static func ensureHelpers(_ w: WKWebView, _ then: @escaping () -> Void) {
         w.evaluateJavaScript("!!window.__fb") { v, _ in
             if (v as? Bool) == true { return then() }
             w.evaluateJavaScript(AgentControlJS.helpers) { _, _ in then() }
         }
     }
 
-    private static func waitLoaded(_ t: Tab, _ app: App, timeout: TimeInterval, grace: TimeInterval, _ done: @escaping ([String: Any]) -> Void) {
+    static func waitLoaded(_ t: Tab, _ app: App, timeout: TimeInterval, grace: TimeInterval, _ done: @escaping ([String: Any]) -> Void) {
         let start = Date()
         func tick() {
             let loading = t.webIfLoaded?.isLoading ?? false
@@ -292,5 +345,44 @@ extension App {
         AgentControl.shared.setEnabled(on, persist: true)
         ToastCenter.show(ToastSpec(body: L(on ? "toast.agent_control.on" : "toast.agent_control.off"), id: "agentcontrol"))
         buildMenu()
+    }
+}
+
+// MARK: asking the user (flisk-browser://agent-control?enable=1)
+
+extension AgentControl {
+    /// Set to a future date after "Don't allow": further requests are ignored until then.
+    static var denyUntil = Date.distantPast
+    static var asking = false
+    static weak var currentAlert: NSAlert?
+
+    /// A cold launch by the URL has no window yet: wait for the first tab (up to 30 s), then ask.
+    static func requestEnableWhenReady(tries: Int = 0) {
+        if let a = mainApp, a.window != nil, !a.tabs.isEmpty { return requestEnable() }
+        if tries < 60 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { requestEnableWhenReady(tries: tries + 1) } }
+    }
+
+    /// Shows ONE confirmation sheet on the main window. The URL never enables anything: only a click on Allow does.
+    /// Ignored while a sheet is up, for 30 s after "Don't allow", and when it is already on.
+    static func requestEnable() {
+        guard let app = mainApp, !app.isPrivate, !shared.isOn, !asking, Date() >= denyUntil, let win = app.window else { return }
+        asking = true
+        let a = NSAlert()
+        a.messageText = L("agent.allow.title")
+        a.informativeText = L("agent.allow.body")
+        a.addButton(withTitle: L("agent.allow.always"))
+        a.addButton(withTitle: L("agent.allow.session"))
+        a.addButton(withTitle: L("agent.allow.deny"))
+        currentAlert = a
+        NSApp.activate(ignoringOtherApps: true)
+        a.beginSheetModal(for: win) { r in
+            asking = false
+            switch r {
+            case .alertFirstButtonReturn: shared.setEnabled(true, persist: true)
+            case .alertSecondButtonReturn: shared.setEnabled(true, persist: false)
+            default: denyUntil = Date().addingTimeInterval(30)
+            }
+            app.buildMenu()
+        }
     }
 }

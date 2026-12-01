@@ -1,0 +1,188 @@
+import Cocoa
+import WebKit
+
+// Agent Control, part 2 (see AgentControl.swift): tabs that belong to agents, a screenshot op, and ops that drive the app's own
+// controls (app_state, list_controls, press_control, menu). Everything here runs on the main thread, main window only.
+
+/// A tab opened by open_tab. It is not in app.tabs (so not in the sidebar or the saved session) and never takes focus.
+final class AgentTab {
+    let id: String, tab: Tab, isolated: Bool
+    var lastUsed = Date()
+    init(id: String, tab: Tab, isolated: Bool) { self.id = id; self.tab = tab; self.isolated = isolated }
+}
+
+/// One borderless, non-activating panel far off screen that holds the agents' web views, so pages lay out at a real size and
+/// run timers like a visible page, without a window the user sees and without taking key or main status.
+final class AgentHost {
+    static let shared = AgentHost()
+    lazy var panel: NSPanel = {
+        let p = NSPanel(contentRect: NSRect(x: -32000, y: -32000, width: 1280, height: 800), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isReleasedWhenClosed = false; p.hidesOnDeactivate = false; p.ignoresMouseEvents = true; p.canHide = false
+        p.collectionBehavior = [.stationary, .ignoresCycle, .transient]
+        p.orderFrontRegardless()
+        return p
+    }()
+    func add(_ w: WKWebView) { w.frame = NSRect(x: 0, y: 0, width: 1280, height: 800); panel.contentView?.addSubview(w) }
+}
+
+extension AgentControl {
+    func startReaper() {
+        guard reaper == nil else { return }
+        reaper = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            guard let s = self else { return }
+            let cut = Date().addingTimeInterval(-AgentControl.idleSeconds)
+            for (id, a) in s.agentTabs where a.lastUsed < cut { s.closeAgentTab(id) }
+        }
+    }
+    func closeAgentTab(_ id: String) {
+        guard let a = agentTabs.removeValue(forKey: id) else { return }
+        let w = a.tab.web; w.stopLoading(); w.removeFromSuperview()
+    }
+    func closeAllAgentTabs() {
+        reaper?.invalidate(); reaper = nil
+        for id in Array(agentTabs.keys) { closeAgentTab(id) }
+    }
+
+    /// Returns true when the op was handled here.
+    static func performAppOp(_ op: String, _ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) -> Bool {
+        switch op {
+        case "open_tab": openTab(o, app, done); return true
+        case "close_tab":
+            guard let (id, _) = resolveAgent(o["tab"] as? String) else { done(fail("not a tab opened with open_tab")); return true }
+            shared.closeAgentTab(id); done(["ok": true, "closed": id, "open": shared.agentTabs.count]); return true
+        case "screenshot": screenshot(o, app, done); return true
+        case "app_state": done(["ok": true, "state": appState(app)]); return true
+        case "list_controls": listControls(app, done); return true
+        case "press_control": pressControl(o, app, done); return true
+        case "menu": menuItem(o, app, done); return true
+        default: return false
+        }
+    }
+
+    static func openTab(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard shared.agentTabs.count < maxTabs else { return done(fail("tab cap reached (\(maxTabs)); close_tab some, or raise BROWSER_AGENT_MAX_TABS")) }
+        let isolated = o["isolated"] as? Bool ?? true
+        let html = o["html"] as? String
+        if html != nil && !isolated { return done(fail("html needs an isolated tab")) }
+        var target: URL?
+        if let s = o["url"] as? String, !s.isEmpty {
+            guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return done(fail("url must be an absolute http(s) URL")) }
+            target = u
+        }
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = isolated ? WKWebsiteDataStore.nonPersistent() : app.config.websiteDataStore
+        install(in: cfg.userContentController)
+        let t = Tab(config: cfg)
+        let w = t.web
+        AgentHost.shared.add(w)
+        let id = String(t.id.uuidString.lowercased().prefix(8))
+        shared.agentTabs[id] = AgentTab(id: id, tab: t, isolated: isolated)
+        if let h = html { w.loadHTMLString(h, baseURL: URL(string: "https://agent-fixture.invalid/")) }
+        else if let u = target { w.load(URLRequest(url: u)) }
+        else { return done(["ok": true, "tab": id, "url": "", "title": "", "loading": false, "isolated": isolated]) }
+        let timeout = min(max((o["timeout_ms"] as? Double) ?? 15000, 100), 60000) / 1000
+        waitLoaded(t, app, timeout: timeout, grace: 0.3) { r in var r = r; r["isolated"] = isolated; done(r) }
+    }
+
+    static func screenshot(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        let (tabOpt, err) = resolveTab(app, o["tab"] as? String)
+        guard let t = tabOpt, let w = t.webIfLoaded else { return done(fail(err ?? "tab is not loaded")) }
+        let c = WKSnapshotConfiguration()
+        var width = Double(w.bounds.width)
+        if let r = o["region"] as? [Double], r.count == 4 { c.rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]); width = r[2] }
+        let scale = min(max((o["scale"] as? Double) ?? 0.5, 0.1), 1)
+        c.snapshotWidth = NSNumber(value: width * scale)
+        w.takeSnapshot(with: c) { img, e in
+            guard let img = img, let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+                return done(fail(e?.localizedDescription ?? "snapshot failed"))
+            }
+            if png.count > 1_500_000 { return done(fail("screenshot is \(png.count / 1000) KB; pass a region or a smaller scale")) }
+            done(["ok": true, "png": png.base64EncodedString(), "width": Int(img.size.width), "height": Int(img.size.height)])
+        }
+    }
+
+    static func listControls(_ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        var seen = Set<String>(), rows: [[String: Any]] = []
+        for v in SelfTest.allViews(app) {
+            guard let l = v.accessibilityLabel(), !l.isEmpty, !seen.contains(l) else { continue }
+            guard v is NSControl || v is Pressable || v.accessibilityRole() == .button else { continue }
+            seen.insert(l)
+            var row: [String: Any] = ["label": l, "role": v.accessibilityRole()?.rawValue ?? ""]
+            row["enabled"] = (v as? NSControl)?.isEnabled ?? true
+            rows.append(row)
+        }
+        done(["ok": true, "total": rows.count, "controls": Array(rows.prefix(150)), "truncated": rows.count > 150])
+    }
+
+    static func pressControl(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let label = o["label"] as? String, !label.isEmpty else { return done(fail("label is required")) }
+        let low = label.lowercased()
+        let found = SelfTest.control(app, label: label)
+            ?? SelfTest.allViews(app).first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) }
+        guard let view = found else { return done(fail("no visible control labelled \"\(label)\"; see list_controls")) }
+        let before = appState(app)
+        var ok = view.accessibilityPerformPress()
+        if !ok, let c = view as? NSControl, c.isEnabled { c.performClick(nil); ok = true }
+        guard ok else { return done(fail("the control did not accept the press")) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "effect": stateDiff(before, appState(app))])
+        }
+    }
+
+    static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let path = o["path"] as? String, !path.isEmpty else { return done(fail("path is required, e.g. Tools>Agent Control")) }
+        var menu = NSApp.mainMenu
+        var item: NSMenuItem?
+        let parts = path.split(whereSeparator: { ">/".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        for part in parts {
+            item = menu?.items.first { $0.title.lowercased() == part }
+            menu = item?.submenu
+            if item == nil { break }
+        }
+        guard let it = item, let action = it.action else { return done(fail("no menu item \"\(path)\"")) }
+        if action == #selector(NSApplication.terminate(_:)) { return done(fail("quitting is not available through Agent Control")) }
+        let before = appState(app)
+        _ = NSApp.sendAction(action, to: it.target, from: it)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { done(["ok": true, "performed": it.title, "effect": stateDiff(before, appState(app))]) }
+    }
+
+    static func resolveAgent(_ id: String?) -> (String, AgentTab)? {
+        guard let q = id?.lowercased(), !q.isEmpty else { return nil }
+        let m = shared.agentTabs.filter { $0.key.hasPrefix(q) || $0.value.tab.id.uuidString.lowercased().hasPrefix(q) }
+        guard m.count == 1, let f = m.first else { return nil }
+        return (f.key, f.value)
+    }
+
+    /// Flat, small snapshot of what the user can see of the app; press_control and menu report what changed in it.
+    static func appState(_ app: App) -> [String: Any] {
+        var pops: [String] = []
+        if app.toolsPop.isShown { pops.append("tools") }
+        if app.portsPop.isShown { pops.append("ports") }
+        if app.connectionsPop.isShown { pops.append("connections") }
+        if app.resourcesPop.isShown { pops.append("resources") }
+        if app.updatesPop.isShown { pops.append("updates") }
+        if app.remotePop.isShown { pops.append("remote") }
+        if app.usagePop.isShown { pops.append("usage") }
+        if app.plus.isShown { pops.append("quick-panel") }
+        let cur: Tab? = app.tabs.indices.contains(app.cur) ? app.tabs[app.cur] : nil
+        var s: [String: Any] = [:]
+        s["tabs"] = app.tabs.count; s["agent_tabs"] = shared.agentTabs.count
+        s["current_url"] = cur.map { app.tabURL($0) } ?? ""; s["current_title"] = cur?.title ?? ""
+        s["spaces"] = app.spaces.map { $0.name }.joined(separator: ","); s["space"] = app.curSpace?.name ?? ""
+        s["layout"] = app.curLayout.key; s["sidebar"] = app.sideShown; s["terminal"] = app.visibleTerminal; s["chat"] = app.visibleChat
+        s["popovers"] = pops.joined(separator: ","); s["sheet"] = app.window?.attachedSheet != nil
+        s["palette"] = app.palette.isOpen; s["tip"] = TipModal.current != nil; s["layout_chooser"] = LayoutChooser.current != nil
+        s["language_picker"] = LanguagePicker.current != nil; s["window_title"] = app.window?.title ?? ""
+        s["agent_control"] = shared.isOn
+        return s
+    }
+
+    static func stateDiff(_ a: [String: Any], _ b: [String: Any]) -> [String] {
+        var out: [String] = []
+        for k in b.keys.sorted() {
+            let x = "\(a[k] ?? "")", y = "\(b[k] ?? "")"
+            if x != y { out.append("\(k): \(x.prefix(80)) -> \(y.prefix(80))") }
+        }
+        return out.isEmpty ? ["no visible change"] : out
+    }
+}

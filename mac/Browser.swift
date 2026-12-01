@@ -425,6 +425,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls {
             if ["http", "https"].contains(u.scheme?.lowercased() ?? "") { if tabs.isEmpty { pendingURLs.append(u) } else { addTab(url: u) }; continue }   // links opened from other apps
+            if u.scheme == "flisk-browser", u.host == "agent-control" {   // asks the user; nothing is enabled without their click
+                if URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "enable" && $0.value == "1" }) == true { AgentControl.requestEnableWhenReady() }
+                continue
+            }
             guard let c = URLComponents(url: u, resolvingAgainstBaseURL: false), c.host == "open",
                   let raw = c.queryItems?.first(where: { $0.name == "url" })?.value, let target = URL(string: raw), ["http", "https"].contains(target.scheme?.lowercased() ?? "") else { continue }   // never file:, javascript: or app schemes
             if tabs.isEmpty { pendingURLs.append(target) } else { addTab(url: target) }
@@ -690,6 +694,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.prev_device"), #selector(prevPreset), "[", [.command, .option])
         item(tlm, L("menu.next_device"), #selector(nextPreset), "]", [.command, .option])
         item(tlm, L("menu.sim"), #selector(openInSimulator), "i", [.command, .shift])
+        item(tlm, L("menu.android"), #selector(openInAndroid), "")
         item(tlm, L("menu.tasks"), #selector(showStats), "")
         item(tlm, L("menu.layout"), #selector(showChooser), "l", [.command, .shift])
         for (n, id) in LayoutID.allCases.enumerated() { item(tlm, L("menu.layout_pick", ["id": id.key, "title": id.spec.title]), #selector(pickLayout(_:)), id.key.lowercased(), [.command, .option], tag: n) }
