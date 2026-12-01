@@ -18,6 +18,8 @@ final class PageToolbar: NSView {
     let device = HoverButton(symbol: "iphone.and.ipad", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
     let downloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let tools = HoverButton(symbol: "square.grid.2x2", key: "tip.tools", size: 14)
+    let badge = NSButton(title: "", target: nil, action: nil)   // "Private", shown only in a private window
+    private var chatAfterTools: NSLayoutConstraint!, badgeAfterTools: NSLayoutConstraint!, badgeBeforeChat: NSLayoutConstraint!
     let box = Surface()
     let url: URLField
     var lead: NSLayoutConstraint!
@@ -45,9 +47,22 @@ final class PageToolbar: NSView {
         chat.heightAnchor.constraint(equalToConstant: 28).isActive = true
         chat.widthAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
 
+        badge.attributedTitle = NSAttributedString(string: L("private.badge"), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
+        badge.image = NSImage(systemSymbolName: "eye.slash.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold).applying(.init(paletteColors: [.white])))
+        badge.isBordered = false; badge.imagePosition = .imageLeading; badge.imageHugsTitle = true; badge.focusRingType = .none
+        badge.wantsLayer = true; badge.layer?.cornerRadius = 6
+        badge.layer?.backgroundColor = NSColor(calibratedRed: 0.31, green: 0.17, blue: 0.48, alpha: 1).cgColor
+        badge.isHidden = true; badge.translatesAutoresizingMaskIntoConstraints = false
+        LocalizedTip.bind(badge, "tip.private")
+        badge.heightAnchor.constraint(equalToConstant: 22).isActive = true
+
         let line = Surface(); line.fill = Theme.hairline; line.passthrough = true
-        for v in [toggle, back, forward, reload, box, device, downloads, tools, chat, line] as [NSView] { addSubview(v) }
+        for v in [toggle, back, forward, reload, box, device, downloads, tools, badge, chat, line] as [NSView] { addSubview(v) }
         lead = toggle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        chatAfterTools = chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
+        badgeAfterTools = badge.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8)
+        badgeBeforeChat = chat.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
             lead, toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
             back.leadingAnchor.constraint(equalTo: toggle.trailingAnchor, constant: 4), back.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -58,8 +73,8 @@ final class PageToolbar: NSView {
             device.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8), device.centerYAnchor.constraint(equalTo: centerYAnchor),
             downloads.leadingAnchor.constraint(equalTo: device.trailingAnchor, constant: 4), downloads.centerYAnchor.constraint(equalTo: centerYAnchor),
             tools.leadingAnchor.constraint(equalTo: downloads.trailingAnchor, constant: 4), tools.centerYAnchor.constraint(equalTo: centerYAnchor),
-            chat.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 8),
-            chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chatAfterTools, chat.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), chat.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             url.leadingAnchor.constraint(equalTo: box.leadingAnchor), url.trailingAnchor.constraint(equalTo: box.trailingAnchor),
             url.centerYAnchor.constraint(equalTo: box.centerYAnchor), url.heightAnchor.constraint(equalToConstant: 24),
             line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -68,6 +83,14 @@ final class PageToolbar: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var mouseDownCanMoveWindow: Bool { true }
+
+    /// Puts the Private badge between the tools and chat buttons. Called once per window at launch.
+    func setPrivate(_ on: Bool) {
+        badge.isHidden = !on
+        chatAfterTools.isActive = !on
+        badgeAfterTools.isActive = on
+        badgeBeforeChat.isActive = on
+    }
 
     func bind(to web: WKWebView) {
         obs = [
@@ -279,6 +302,7 @@ final class TrackerCounter: NSObject, WKScriptMessageHandler {
     }
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let n = m.body as? Int, let a = app, a.blocking, a.tabs.indices.contains(a.cur), m.webView === a.tab.web else { return }
-        a.stats.bumpBlocked(n); a.blockedCounter.bump(by: n)
+        a.stats.bumpBlocked(n)
+        if !a.isPrivate { a.blockedCounter.bump(by: n) }   // the per-day blocked count is a file: not written from a private window
     }
 }

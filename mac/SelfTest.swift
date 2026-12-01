@@ -1,0 +1,354 @@
+import Cocoa
+
+// In-app self-test. Runs only when the environment has BROWSER_SELFTEST=1 (see armIfRequested, called from main.swift).
+//
+// Each check drives a control the way the user does (accessibilityPerformPress on the view found by its accessibility
+// label, performClick on a button found by its action, a table row selection, a menu item's action, or the field's own
+// action for Return), waits briefly, then asserts an observable effect: tab count and URL, popover open, the chooser sheet,
+// the current layout and its stored default. Each check writes one line to
+//   ~/Library/Application Support/browser/selftest.log
+// as "PASS <id> <detail>" or "FAIL <id> <detail>", and a final "END <n> checks, <f> failed" line. Then the app quits.
+//
+// Add a check: append one `register("area-verb-object") { app, done in ... }` call to `seedChecks()` below.
+// The body calls `done(.pass("what was seen"))` or `done(.fail("what was wrong"))`, possibly after a wait via `expect`.
+// Look controls up by the same L("key") the UI uses, so the check matches in every language.
+enum SelfTest {
+    enum Outcome { case pass(String), fail(String) }
+    typealias Done = (Outcome) -> Void
+    typealias Body = (App, @escaping Done) -> Void
+
+    private static var checks: [(id: String, body: Body)] = []
+    /// Registers a check. Ids are lowercase words joined with dashes, unique across the list.
+    static func register(_ id: String, _ body: @escaping Body) { checks.append((id, body)) }
+
+    static let logURL: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent("selftest.log")
+    }()
+
+    // MARK: entry
+
+    /// Called once from main.swift. Does nothing unless BROWSER_SELFTEST=1.
+    static func armIfRequested(_ app: App) {
+        guard ProcessInfo.processInfo.environment["BROWSER_SELFTEST"] == "1" else { return }
+        waitUntilReady(app, tries: 0)
+    }
+
+    private static func waitUntilReady(_ app: App, tries: Int) {
+        let ready = app.window != nil && !app.tabs.isEmpty
+        if ready || tries >= 240 {   // 240 * 0.25s = 60s to reach a window and a first tab
+            guard ready else {
+                truncateLog(); record("app-ready", .fail("window or first tab not up after 60s"))
+                writeLine("END 0 checks, 1 failed"); finishRun()
+                return
+            }
+            // let the first layout and the sidebar settle before the first click
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { run(app) }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { waitUntilReady(app, tries: tries + 1) }
+    }
+
+    // MARK: runner
+
+    private static func run(_ app: App) {
+        truncateLog()
+        seedChecks(app)
+        dismissOverlays()
+        // The checks need the sidebar (New Tab, New Agent, Search, Artifacts) and the quick panel button, which some
+        // layouts hide. Start from layout A and put the user's layout back at the end.
+        let startLayout = app.curLayout
+        let startTabs = Set(app.tabs.map { ObjectIdentifier($0) })
+        if !app.curLayout.spec.sidebar { app.switchLayout(.A) }
+        if !app.sideShown { app.toggleSidebar() }
+        var index = 0
+        var failures = 0
+
+        func next() {
+            guard index < checks.count else {
+                // undo what the checks changed: tabs they opened (a layout can open one too), and the user's layout
+                for t in app.tabs.reversed() where !startTabs.contains(ObjectIdentifier(t)) && !t.pinned {
+                    if let i = app.tabs.firstIndex(where: { $0 === t }) { app.close(at: i) }
+                }
+                if app.curLayout != startLayout { app.switchLayout(startLayout) }
+                writeLine("END \(checks.count) checks, \(failures) failed")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { finishRun() }
+                return
+            }
+            let c = checks[index]; index += 1
+            var finished = false
+            var timer: DispatchWorkItem?
+            func finish(_ o: Outcome) {
+                guard !finished else { return }
+                finished = true; timer?.cancel()
+                if case .fail = o { failures += 1 }
+                record(c.id, o)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { next() }
+            }
+            timer = DispatchWorkItem { finish(.fail("no result within 8s")) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: timer!)
+            c.body(app) { finish($0) }
+        }
+        // let the layout switch and sidebar settle before the first click
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { next() }
+    }
+
+    private static func finishRun() { NSApp.terminate(nil) }
+
+    private static func dismissOverlays() {
+        TipModal.current?.dismiss(animated: false)
+        LayoutChooser.current?.dismiss()
+        LanguagePicker.current?.dismiss(animated: false)
+    }
+
+    // MARK: log
+
+    private static func truncateLog() { try? "".write(to: logURL, atomically: true, encoding: .utf8) }
+
+    private static func record(_ id: String, _ o: Outcome) {
+        switch o {
+        case .pass(let d): writeLine("PASS \(id) \(d)")
+        case .fail(let d): writeLine("FAIL \(id) \(d)")
+        }
+    }
+
+    /// Appends one line to the log (creating it if needed) and echoes it to stderr.
+    private static func writeLine(_ line: String) {
+        FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
+        guard let h = try? FileHandle(forWritingTo: logURL) else {
+            try? (line + "\n").write(to: logURL, atomically: true, encoding: .utf8); return
+        }
+        _ = h.seekToEndOfFile(); h.write((line + "\n").data(using: .utf8)!); h.closeFile()
+    }
+
+    // MARK: helpers for checks
+
+    /// Waits up to `within` seconds (polling every 0.1s) for `cond`, then reports pass or fail.
+    static func expect(within: TimeInterval = 2, _ cond: @escaping () -> Bool, pass: String, fail: String, _ done: @escaping Done) {
+        let deadline = Date().addingTimeInterval(within)
+        func tick() {
+            if cond() { done(.pass(pass)) }
+            else if Date() >= deadline { done(.fail(fail)) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: tick) }
+        }
+        tick()
+    }
+
+    /// Every view in the main window, depth first.
+    static func allViews(_ app: App) -> [NSView] {
+        func walk(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(walk) }
+        guard let root = app.window?.contentView else { return [] }
+        return walk(root).filter { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The visible view whose accessibility label is `label` (the same L() string the UI sets).
+    static func control(_ app: App, label: String) -> NSView? {
+        allViews(app).first { $0.accessibilityLabel() == label }
+    }
+
+    static func navField(_ app: App, _ kind: NavKind) -> NavField? {
+        allViews(app).compactMap { $0 as? NavField }.first { $0.kind == kind }
+    }
+
+    /// The tab's address: where it is going, or where it is.
+    static func address(_ app: App, _ t: Tab) -> String {
+        let s = app.tabURL(t)
+        return s.isEmpty ? (t.web.url?.absoluteString ?? "") : s
+    }
+
+    /// A main-menu item by its action and tag (the menu is the control; performing it is what a keystroke does).
+    static func menuItem(action: Selector, tag: Int) -> NSMenuItem? {
+        func walk(_ m: NSMenu?) -> NSMenuItem? {
+            for i in m?.items ?? [] {
+                if i.action == action && i.tag == tag { return i }
+                if let f = walk(i.submenu) { return f }
+            }
+            return nil
+        }
+        return walk(NSApp.mainMenu)
+    }
+
+    // MARK: checks
+
+    static func seedChecks(_ app: App) {
+        checks = []
+
+        register("new-tab-opens-tab") { app, done in
+            guard let v = control(app, label: L("row.new_tab")) else { return done(.fail("New Tab control not on screen")) }
+            let before = app.tabs.count
+            _ = v.accessibilityPerformPress()
+            expect(within: 2, { app.tabs.count == before + 1 && app.cur == app.tabs.count - 1 },
+                   pass: "tabs \(before) -> \(app.tabs.count), new tab selected",
+                   fail: "tabs \(before) -> \(app.tabs.count), no new selected tab", done)
+        }
+
+        register("new-agent-opens-chooser") { app, done in
+            guard let v = control(app, label: L("row.new_agent")) else { return done(.fail("New Agent control not on screen")) }
+            // With a saved harness, New Agent would start a coding agent in the terminal. Clear the saved choice for
+            // this check so the chooser is the path under test, then put it back.
+            let d = UserDefaults.standard, key = AgentPrefs.harnessKey
+            let saved = d.object(forKey: key)
+            d.removeObject(forKey: key)
+            func restore() { if let s = saved { d.set(s, forKey: key) } else { d.removeObject(forKey: key) } }
+            _ = v.accessibilityPerformPress()
+            expect(within: 2, { AgentChooser.current != nil }, pass: "chooser sheet opened",
+                   fail: "no chooser sheet after New Agent") { o in
+                AgentChooser.current?.dismiss(); restore(); done(o)
+            }
+        }
+
+        register("search-row-builds-search-url") { app, done in
+            guard let f = navField(app, .search) else { return done(.fail("Search field not on screen (sidebar too narrow or row not rendered)")) }
+            let prefix = "https://search.flisk.si/?q="
+            let before = app.tabs.count, loadsBefore = app.tab.loadID
+            f.stringValue = "selftest cats"
+            _ = f.sendAction(f.action, to: f.target)   // Return in the field
+            // a same-host tab is reused (openInTab), so the tab count may not change; the current tab's address must move
+            expect(within: 10, { address(app, app.tab).hasPrefix(prefix) },
+                   pass: "current tab is \(address(app, app.tab))",
+                   fail: "address \(address(app, app.tab)), tabs \(before) -> \(app.tabs.count), loads \(loadsBefore) -> \(app.tab.loadID), loading \(app.tab.web.isLoading), field '\(f.stringValue)'", done)
+        }
+
+        register("artifacts-row-opens-pages") { app, done in
+            guard control(app, label: L("nav.artifacts")) != nil else { return done(.fail("Artifacts row not on screen")) }
+            guard let row = app.rows.firstIndex(where: { if case .nav(.artifacts) = $0 { return true }; return false }) else {
+                return done(.fail("Artifacts row missing from the sidebar model"))
+            }
+            // a click on the row selects it; the table delegate turns that selection into the page
+            _ = app.tableView(app.table, shouldSelectRow: row)
+            expect(within: 3, {
+                let host = URL(string: app.tabURL(app.tab))?.host ?? app.tab.web.url?.host
+                return host == "pages.flisk.si"
+            }, pass: "current tab is pages.flisk.si", fail: "current tab is \(app.tabURL(app.tab))", done)
+        }
+
+        register("plus-panel-opens") { app, done in
+            let b = allViews(app).compactMap { $0 as? NSButton }.first { $0.action == #selector(App.togglePlus) }
+            guard let button = b else { return done(.fail("quick panel button not on screen")) }
+            button.performClick(nil)
+            expect(within: 2, { app.plus.isShown }, pass: "quick panel popover shown",
+                   fail: "quick panel did not open", { o in
+                if app.plus.isShown { app.plus.performClose(nil) }
+                done(o)
+            })
+        }
+
+        // sidebar controls: each one does what its label says, or is gone
+
+        register("pin-tile-press-action") { app, done in
+            // VoiceOver and the keyboard press a control through accessibilityPerformPress, not the mouse path
+            let tile = PinTile(tab: app.tab, selected: false)
+            var fired = false
+            tile.onClick = { fired = true }
+            let accepted = tile.accessibilityPerformPress()
+            done(accepted && fired ? .pass("press action ran the tile's click") : .fail("press action did not run onClick"))
+        }
+
+        register("profile-menu-private-locked") { app, done in
+            // a private window has no profile to switch to: its menu offers no enabled profile items
+            let c = app.openPrivateWindow(url: nil)
+            let m = c.app.profileMenu()
+            let enabled = m.items.filter { $0.isEnabled && !$0.isSeparatorItem }
+            c.app.window.close()
+            done(enabled.isEmpty && m.items.count == 1
+                 ? .pass("private window menu shows one locked note and no enabled items")
+                 : .fail("private window menu has \(m.items.count) items, \(enabled.count) enabled"))
+        }
+
+        register("profile-menu-lists-profiles") { app, done in
+            let m = app.profileMenu()
+            let picks = m.items.filter { $0.action == #selector(App.pickProfile(_:)) && $0.isEnabled }
+            done(picks.count >= 1 && picks.count == ProfileStore.shared.profiles.count
+                 ? .pass("\(picks.count) profile items enabled")
+                 : .fail("\(picks.count) enabled profile items for \(ProfileStore.shared.profiles.count) profiles"))
+        }
+
+        register("space-delete-asks-first") { app, done in
+            // a throwaway second space, so Delete Space is enabled; the sheet is cancelled, so nothing may go
+            let extra = Space(name: "SelfTest tmp", colorName: "brown")
+            app.spaces.append(extra)
+            let before = app.spaces.count, tabsBefore = app.tabs.count
+            app.deleteSpace()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let sheet = app.window.attachedSheet
+                if let s = sheet { app.window.endSheet(s, returnCode: .alertSecondButtonReturn) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let kept = app.spaces.count == before && app.tabs.count == tabsBefore
+                    app.spaces.removeAll { $0 === extra }
+                    app.reloadSidebar()
+                    done(sheet != nil && kept
+                         ? .pass("confirmation sheet shown; cancel removed nothing")
+                         : .fail("sheet shown \(sheet != nil), spaces \(before) -> \(app.spaces.count + 1), tabs \(tabsBefore) -> \(app.tabs.count)"))
+                }
+            }
+        }
+
+        register("nav-field-keeps-text") { app, done in
+            guard let f = navField(app, .search) else { return done(.fail("Search field not on screen")) }
+            f.stringValue = "keep this"
+            app.reloadSidebar()
+            expect(within: 2, { navField(app, .search).map { $0 === f && $0.stringValue == "keep this" } ?? false },
+                   pass: "same field keeps its text after a sidebar rebuild",
+                   fail: "field was replaced or lost its text on rebuild", { o in f.stringValue = ""; done(o) })
+        }
+
+        register("nav-field-placeholder-readable") { app, done in
+            for k in [NavKind.search, .ask] {
+                guard let f = navField(app, k) else { return done(.fail("\(k) field not on screen")) }
+                let c = f.placeholderAttributedString?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                if c == nil || !c!.isEqual(NSColor.secondaryLabelColor) { return done(.fail("\(k) placeholder is not secondaryLabelColor")) }
+            }
+            done(.pass("search and ask placeholders use secondaryLabelColor"))
+        }
+
+        register("ask-row-builds-chat-url") { app, done in
+            guard let f = navField(app, .ask) else { return done(.fail("Ask field not on screen")) }
+            f.stringValue = "selftest question"
+            _ = f.sendAction(f.action, to: f.target)
+            expect(within: 10, { address(app, app.tab).hasPrefix("https://chat.flisk.si/?mode=search&q=") },
+                   pass: "current tab is \(address(app, app.tab))",
+                   fail: "address \(address(app, app.tab)), field '\(f.stringValue)'", done)
+        }
+
+        register("folder-double-click-no-toggle") { app, done in
+            // the first click of a double click toggles; the second (clickCount 2, the rename gesture) must not
+            let f = Folder(name: "SelfTest folder", space: app.curSpace.id)
+            app.folders.append(f)
+            app.folderClick(f, clickCount: 1)
+            let afterOne = f.expanded
+            app.folderClick(f, clickCount: 2)
+            let afterTwo = f.expanded
+            app.folders.removeAll { $0 === f }
+            app.reloadSidebar()
+            done(afterOne && afterTwo
+                 ? .pass("one click expanded the folder; the double-click's second click left it")
+                 : .fail("after click 1 expanded=\(afterOne), after click 2 expanded=\(afterTwo)"))
+        }
+
+        register("nav-rows-only-real-pages") { app, done in
+            // Scheduled and Connectors were rows that opened the chat home: they were removed, not kept as mocks
+            let titles = NavKind.allCases.map { $0.titleKey }
+            let pages = NavKind.allCases.compactMap { $0.page?.host }
+            done(titles == ["nav.search", "nav.ask", "nav.artifacts"] && pages == ["pages.flisk.si"]
+                 ? .pass("nav rows: search, ask, artifacts (pages.flisk.si)")
+                 : .fail("nav rows \(titles), pages \(pages)"))
+        }
+
+        // one check per layout key (cmd+opt+A..L): the menu item for it must carry the key, perform it, and store it
+        for (n, id) in LayoutID.allCases.enumerated() {
+            register("layout-key-\(id.key.lowercased())") { app, done in
+                guard let item = menuItem(action: #selector(App.pickLayout(_:)), tag: n) else {
+                    return done(.fail("Layouts menu item \(id.key) missing"))
+                }
+                let keyOK = item.keyEquivalent == id.key.lowercased() && item.keyEquivalentModifierMask.isSuperset(of: [.command, .option])
+                guard keyOK else { return done(.fail("menu item for \(id.key) has key '\(item.keyEquivalent)' with wrong modifiers")) }
+                _ = NSApp.sendAction(item.action!, to: item.target, from: item)
+                expect(within: 2, {
+                    app.curLayout == id && UserDefaults.standard.string(forKey: App.layoutKey) == id.rawValue
+                }, pass: "layout \(id.key) active and stored",
+                   fail: "layout is \(app.curLayout.key), stored \(UserDefaults.standard.string(forKey: App.layoutKey) ?? "nil")", done)
+            }
+        }
+    }
+}

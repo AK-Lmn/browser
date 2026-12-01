@@ -76,25 +76,23 @@ enum Row { case folder(Folder), tab(Tab, Bool), newTab, nav(NavKind) }   // Bool
 
 // Nav block under "New Tab | New Agent". Search and Ask take a line of text; the others open a page.
 enum NavKind: CaseIterable {
-    case search, ask, artifacts, scheduled, connectors
+    // Only rows that do something real. chat.flisk.si has no scheduled-tasks or connectors route, so those rows were removed.
+    case search, ask, artifacts
     var symbol: String {
         switch self {
         case .search: return "magnifyingglass"
         case .ask: return "text.bubble"
         case .artifacts: return "square.on.square"
-        case .scheduled: return "clock"
-        case .connectors: return "powerplug"
         }
     }
     var titleKey: String { "nav.\(self)" }
     var tipKey: String { "tip.nav.\(self)" }
     var isInput: Bool { self == .search || self == .ask }
-    /// Fixed page for the row that opens one. chat.flisk.si has no scheduled-tasks or connectors route, so both open its home.
+    /// Fixed page for the row that opens one.
     var page: URL? {
         switch self {
         case .search, .ask: return nil
         case .artifacts: return URL(string: "https://pages.flisk.si/")
-        case .scheduled, .connectors: return URL(string: "https://chat.flisk.si/")
         }
     }
 }
@@ -105,7 +103,9 @@ final class NavField: NSTextField {
     init(kind: NavKind, placeholder: String) {
         self.kind = kind
         super.init(frame: .zero)
-        placeholderString = placeholder; isBordered = false; drawsBackground = false; focusRingType = .none
+        placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
+            .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 13)])
+        isBordered = false; drawsBackground = false; focusRingType = .none
         font = .systemFont(ofSize: 13); textColor = .labelColor
         lineBreakMode = .byTruncatingTail; translatesAutoresizingMaskIntoConstraints = false
         setAccessibilityLabel(placeholder)
@@ -152,6 +152,7 @@ final class PinTile: NSView {
     }
     override func mouseEntered(with e: NSEvent) { hover = true }
     override func mouseExited(with e: NSEvent) { hover = false; pressed = false }
+    override func accessibilityPerformPress() -> Bool { onClick?(); return true }   // VoiceOver and keyboard press
     override func mouseDown(with e: NSEvent) { pressed = true }
     override func mouseUp(with e: NSEvent) {
         let inside = bounds.contains(convert(e.locationInWindow, from: nil))
@@ -328,9 +329,7 @@ final class RowCell: NSView {
                 g.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), g.centerYAnchor.constraint(equalTo: centerYAnchor), g.widthAnchor.constraint(equalToConstant: 18),
             ])
             if k.isInput {
-                let f = NavField(kind: k, placeholder: L(k.titleKey))
-                f.target = app; f.action = #selector(App.navFieldSubmit(_:))
-                f.toolTip = L(k.tipKey); f.setAccessibilityHelp(L(k.tipKey))
+                let f = app.navField(k)   // cached on App: a sidebar rebuild keeps the typed text
                 addSubview(f)
                 NSLayoutConstraint.activate([
                     f.leadingAnchor.constraint(equalTo: g.trailingAnchor, constant: 8), f.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),

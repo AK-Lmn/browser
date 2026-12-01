@@ -68,6 +68,7 @@ final class Tab {
     var webkitMs: Int?
     var shownLeg = "webkit"  // which leg the user saw first: bun | webkit | skeleton
     var id = UUID()
+    var isPrivate = false   // set by makeTab in a private window: nothing is written to history, stats or the session
     var space = UUID()
     var folder: UUID?
     var pinned = false
@@ -112,6 +113,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var sideW: NSLayoutConstraint!
     var spaces: [Space] = []
     var curSpace: Space!
+    var navFields: [NavKind: NavField] = [:]   // Search and Ask fields, kept across sidebar rebuilds so typed text survives
     var folders: [Folder] = []
     var rows: [Row] = []
     var saveWork: DispatchWorkItem?
@@ -119,7 +121,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var deviceStage: DeviceStage?
     var tabs: [Tab] = []
     var cur = 0
-    var bunMode = false
+    var bunMode = false { didSet { if isPrivate && bunMode { bunMode = false } } }   // private windows never use the Bun engine
+    /// Set by PrivateWindowController: the one non-persistent store every tab in this window shares. nil for the main window.
+    var privateStore: WKWebsiteDataStore?
+    var isPrivate: Bool { privateStore != nil }
     var engine: Process?
     lazy var term = TerminalPane(app: self)
     lazy var chat = ChatPane(app: self)
@@ -192,7 +197,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: launch / UI
-    func applicationDidFinishLaunching(_ n: Notification) {
+    func applicationDidFinishLaunching(_ n: Notification) { startWindow() }
+    /// Builds the window. The main window and each private window run this same setup.
+    func startWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
@@ -205,7 +212,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
         window.contentView = root
         let first = Space(name: L("space.default")); spaces = [first]; curSpace = first
-        tint.set(first.color.color, animated: false)
+        tint.set(spaceTint(first), animated: false)
 
         // Tint layer (per-space colour) sits between the vibrancy and all content.
         root.addSubview(tint)
@@ -344,11 +351,13 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbarTrail,
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
         ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
-        ToastCenter.host = root; ToastCenter.statusBar = statusBar
+        toolbar.setPrivate(isPrivate)
         refreshChrome()
-        buildMenu()
+        claimFocus()
         observeLanguage()
         applyLayout(ProcessInfo.processInfo.environment["BROWSER_LAYOUT"].flatMap { LayoutID(rawValue: $0.uppercased()) } ?? App.storedLayout)
+        // Toasts and the menu bar follow whichever window is key (menu actions target that window's App).
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in self?.claimFocus() }
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         prewarm("search.flisk.si")
@@ -357,10 +366,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             else {
                 // Auto mode: Bun reader first, WebKit (with tracker blocking) when a page needs JS.
                 // Run in parallel, none blocking the window: Bun engine boot, the first WebKit load (see load) and tab restore.
-                self.bunMode = true; self.startEngine()
-                self.bunMode = ProcessInfo.processInfo.environment["ENGINE_PARALLEL"] != "0"
-                self.pollEngine()
-                if self.tabs.isEmpty && !self.restore() { self.addTab(url: home) }
+                if !self.isPrivate {   // the Bun engine keeps its own cache and cookies, so a private window does not start it
+                    self.bunMode = true; self.startEngine()
+                    self.bunMode = ProcessInfo.processInfo.environment["ENGINE_PARALLEL"] != "0"
+                    self.pollEngine()
+                }
+                if self.tabs.isEmpty && (self.isPrivate || !self.restore()) { self.addTab(url: home) }   // private windows never restore the saved session
                 for u in self.pendingURLs { self.addTab(url: u) }; self.pendingURLs = []
                 self.startAutoLayout(); self.finishLaunchLayout()
                 if let demo = ProcessInfo.processInfo.environment["BROWSER_DEMO"] {   // debug: open a UI state at launch
@@ -387,6 +398,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                         case "profile":   // creates a throwaway profile and switches to it, then back to Default
                             let p = Profile(id: UUID(), name: "Demo", emoji: "\u{1F680}", colour: "blue"); ProfileStore.shared.add(p); self.switchProfile(p)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.showProfileMenu() }
+                        case "private-test":   // debug: a login cookie set in one private window must not reach the next one
+                            let base = ProcessInfo.processInfo.environment["BROWSER_PRIVATE_BASE"] ?? "http://127.0.0.1:8765"
+                            let w = self.openPrivateWindow(url: URL(string: base + "/login"))
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { w.app.addTab(url: URL(string: base + "/check")) }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { w.app.window.close() }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { _ = self.openPrivateWindow(url: URL(string: base + "/check")) }
                         case "agent-harness": self.showAgentSettings()
                         case "agent-model": self.showAgentSettings(); AgentChooser.current?.step2(Harness.all[0])
                         case "agent-run": self.runAgent(Harness.all[0], model: "sonnet")
@@ -423,7 +440,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func isAsk(_ s: String) -> Bool { if let c = URLComponents(string: s), c.host == "chat.flisk.si", c.queryItems?.contains(where: { $0.name == "q" }) == true { return true }; return false }
     func saveNow() {
-        if benchActive || spaces.isEmpty { return }
+        if benchActive || spaces.isEmpty || isPrivate { return }
         let saved = tabs.filter { tabURL($0).hasPrefix("http") && !isAsk(tabURL($0)) }
         let ids = Set(saved.map { $0.id })
         let tabRows: [[String: Any]] = saved.map { t in
@@ -445,7 +462,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
-        t.space = space
+        t.space = space; t.isPrivate = isPrivate
         t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height] }
         return t
     }
@@ -504,7 +521,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         for r in trows { if let id = r["id"] as? String { build(id, spaces[0], pinned: false, folder: nil) } }
         if tabs.isEmpty { spaces = [Space(name: L("space.default"))]; curSpace = spaces[0]; return false }
         curSpace = spaces.first { $0.id.uuidString == (o["currentSpace"] as? String) } ?? spaces[0]
-        tint.set(curSpace.color.color, animated: false)
+        tint.set(spaceTint(curSpace), animated: false)
         if let k = tabs.firstIndex(where: { $0.space == curSpace.id && $0.id == curSpace.selected }) ?? tabs.firstIndex(where: { $0.space == curSpace.id }) { show(k) }
         else { addTab(url: home) }
         return true
@@ -636,7 +653,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tm, L("menu.new_tab"), #selector(newTab), "t")
         item(tm, L("menu.close_tab"), #selector(closeTab), "w")
         item(tm, L("menu.pin_toggle"), #selector(togglePin), "d")
-        item(tm, L("menu.new_folder"), #selector(newFolderCmd), "n", [.command, .shift])
+        item(tm, L("menu.new_private"), #selector(newPrivateWindow), "n", [.command, .shift])   // File > New Private Window
+        item(tm, L("menu.new_folder"), #selector(newFolderCmd), "n", [.command, .option, .shift])   // moved from Cmd+Shift+N, which is now the private window
         item(tm, L("menu.palette"), #selector(showPalette), "k")
         item(tm, L("menu.quick_panel"), #selector(togglePlus), "j", [.command, .shift])
         item(tm, L("menu.tips"), #selector(showTips), "")
@@ -713,7 +731,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if tabs.indices.contains(cur) { tabs[cur].findIfMade?.hide() }
         container.subviews.forEach { $0.removeFromSuperview() }
         cur = i
-        if tab.space != curSpace.id, let s = spaces.first(where: { $0.id == tab.space }) { curSpace = s; tint.set(s.color.color, animated: true) }
+        if tab.space != curSpace.id, let s = spaces.first(where: { $0.id == tab.space }) { curSpace = s; tint.set(spaceTint(s), animated: true) }
         curSpace.selected = tab.id
         tab.lastUsed = Date()
         toolbar.bind(to: tab.web)
@@ -801,7 +819,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         guard rows.indices.contains(row) else { return false }
         switch rows[row] {
         case .tab(let tb, _): DispatchQueue.main.async { if let i = self.idx(tb.id) { self.show(i) } }
-        case .folder(let f): DispatchQueue.main.async { f.expanded.toggle(); self.reloadSidebar(); self.save() }
+        case .folder(let f):
+            // a double click renames the folder (rowDouble); only the first click of the pair toggles it
+            let clicks = NSApp.currentEvent?.clickCount ?? 1
+            DispatchQueue.main.async { self.folderClick(f, clickCount: clicks) }
         case .nav(let k): if !k.isInput { DispatchQueue.main.async { self.openNav(k) } }   // Search and Ask rows are text fields: a click only focuses them
         case .newTab: break   // two buttons (New Tab | New Agent) handle their own clicks; selecting the row must not open a tab
         }
@@ -818,12 +839,26 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func openNav(_ k: NavKind) { if let u = k.page { openInTab(u) } }
     /// Return in the Search or Ask row. Search always searches (no URL guessing); Ask builds the chat question URL.
+    /// The Search or Ask field for a nav kind, created once. Return in it runs navFieldSubmit.
+    func navField(_ k: NavKind) -> NavField {
+        if let f = navFields[k] { return f }
+        let f = NavField(kind: k, placeholder: L(k.titleKey))
+        f.target = self; f.action = #selector(navFieldSubmit(_:))
+        f.toolTip = L(k.tipKey); f.setAccessibilityHelp(L(k.tipKey))
+        navFields[k] = f
+        return f
+    }
     @objc func navFieldSubmit(_ f: NavField) {
         let q = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         let u = f.kind == .search ? searchURL(q) : AskComposer.askURL(q)
         f.stringValue = ""
         if let u = u { openInTab(u) }
+    }
+    /// One click toggles the folder; a click that is part of a double click leaves it alone.
+    func folderClick(_ f: Folder, clickCount: Int) {
+        guard clickCount < 2, folders.contains(where: { $0 === f }) else { return }
+        f.expanded.toggle(); reloadSidebar(); save()
     }
     @objc func rowDouble() {
         let r = table.clickedRow
@@ -905,7 +940,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     // MARK: spaces
     func switchSpace(_ i: Int) {
         guard spaces.indices.contains(i), spaces[i] !== curSpace else { return }
-        curSpace = spaces[i]; tint.set(curSpace.color.color, animated: true)
+        curSpace = spaces[i]; tint.set(spaceTint(curSpace), animated: true)
         if let t = tabs.first(where: { $0.space == curSpace.id && $0.id == curSpace.selected }) ?? tabs.first(where: { $0.space == curSpace.id }), let k = idx(t.id) { show(k) }
         else { addTab(url: home) }
     }
@@ -917,17 +952,31 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         switchSpace(spaces.count - 1)
     }
     @objc func renameSpace() { if let n = prompt(L("dlg.rename_space"), curSpace.name), !n.isEmpty { curSpace.name = n; reloadSidebar(); save() } }
+    /// Asks first: the space's tabs and folders are closed with it, and there is no undo.
     @objc func deleteSpace() {
-        guard spaces.count > 1, let p = spaces.firstIndex(where: { $0 === curSpace }) else { return }
-        let gone = curSpace!
+        guard spaces.count > 1, let gone = curSpace else { return }
+        let a = NSAlert()
+        a.messageText = L("dlg.delete_space_title", ["name": gone.name])
+        a.informativeText = L("dlg.delete_space_body", ["n": tabs.filter { $0.space == gone.id }.count])
+        a.alertStyle = .warning
+        a.addButton(withTitle: L("dlg.delete")); a.addButton(withTitle: L("dlg.cancel"))
+        a.beginSheetModal(for: window) { [weak self] r in
+            if r == .alertFirstButtonReturn { self?.removeSpace(gone) }
+        }
+    }
+    func removeSpace(_ gone: Space) {
+        guard spaces.count > 1, let p = spaces.firstIndex(where: { $0 === gone }) else { return }
+        let wasCurrent = gone === curSpace
         tabs.removeAll { $0.space == gone.id }; folders.removeAll { $0.space == gone.id }
-        spaces.remove(at: p); curSpace = spaces[max(0, p - 1)]
-        tint.set(curSpace.color.color, animated: true)
+        spaces.remove(at: p)
+        guard wasCurrent else { reloadSidebar(); save(); return }   // the sheet can outlive a space switch
+        curSpace = spaces[max(0, p - 1)]
+        tint.set(spaceTint(curSpace), animated: true)
         if let k = tabs.firstIndex(where: { $0.space == curSpace.id }) { show(k) } else { addTab(url: home) }
     }
     @objc func setSpaceColor(_ s: NSMenuItem) {
         guard let n = s.representedObject as? String else { return }
-        curSpace.colorName = n; tint.set(curSpace.color.color, animated: true); save()
+        curSpace.colorName = n; tint.set(spaceTint(curSpace), animated: true); save()
     }
     @objc func spaceMenu(_ b: NSButton) {
         let m = NSMenu()
@@ -959,6 +1008,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if let i = faviconCache[k] ?? NSImage(contentsOf: faviconDir.appendingPathComponent(k + ".png")) { faviconCache[k] = i; t.favicon = i; t.faviconHost = k }
     }
     func fetchFavicon(_ t: Tab) {
+        guard !t.isPrivate else { return }   // no icon fetch: it would use URLSession.shared and the favicon cache on disk
         guard let u = URL(string: t.shown), u.scheme?.hasPrefix("http") == true, let h = u.host else { return }
         let k = safeHost(h)
         if t.faviconHost == k { return }
@@ -1083,6 +1133,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }, completionHandler: { pv?.removeFromSuperview() })
     }
     func startEngine() {
+        guard !isPrivate else { return }
         let bun = NSHomeDirectory() + "/.bun/bin/bun"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
@@ -1196,6 +1247,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         } else { stats.add(engine: bunMode ? "bun" : "webkit", ms: ms, error: error) }
         if let e = error { row["error"] = e }
         refreshChrome()
+        if t.isPrivate { return }   // private loads are not written to the stats log (the browsing history file)
         guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
         line += "\n"
         if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }

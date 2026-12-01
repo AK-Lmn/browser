@@ -147,7 +147,7 @@ extension App {
 
     func makeConfig(_ p: Profile) -> WKWebViewConfiguration {
         let c = WKWebViewConfiguration()
-        c.websiteDataStore = ProfileStore.shared.dataStore(p)
+        c.websiteDataStore = privateStore ?? ProfileStore.shared.dataStore(p)   // one configuration per window: a private window's store is its own
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         passkeys.install(in: c.userContentController)
@@ -167,6 +167,7 @@ extension App {
 
     /// Saves the open profile, closes its tabs and opens the other one's saved session (or a fresh tab) on its own data store.
     func switchProfile(_ p: Profile) {
+        guard !isPrivate else { return }   // a private window stays on its own store
         let store = ProfileStore.shared
         guard p.id != store.currentID, store.profiles.contains(where: { $0.id == p.id }) else { return }
         saveNow()
@@ -185,8 +186,18 @@ extension App {
     }
 
     @objc func showProfileMenu() {
+        profileMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: profileBtn.bounds.height), in: profileBtn)
+    }
+
+    /// The profile menu. A private window has no profiles to switch to, so its menu says so instead of offering items that do nothing.
+    func profileMenu() -> NSMenu {
         let store = ProfileStore.shared
         let m = NSMenu()
+        if isPrivate {
+            let note = m.addItem(withTitle: L("profile.private_locked"), action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            return m
+        }
         for p in store.profiles {
             let i = m.addItem(withTitle: "\(p.emoji)  \(store.displayName(p))", action: #selector(pickProfile(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = p.id.uuidString; i.state = p.id == store.currentID ? .on : .off
@@ -197,7 +208,7 @@ extension App {
         m.addItem(withTitle: L("profile.sign_in_flisk"), action: #selector(signInWithFlisk), keyEquivalent: "").target = self
         let del = m.addItem(withTitle: L("profile.delete"), action: #selector(deleteProfile), keyEquivalent: ""); del.target = self
         del.isEnabled = !profile.isDefault
-        m.popUp(positioning: nil, at: NSPoint(x: 0, y: profileBtn.bounds.height), in: profileBtn)
+        return m
     }
     @objc func pickProfile(_ s: NSMenuItem) {
         if let id = (s.representedObject as? String).flatMap({ UUID(uuidString: $0) }), let p = ProfileStore.shared.profiles.first(where: { $0.id == id }) { switchProfile(p) }
