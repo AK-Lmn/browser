@@ -121,15 +121,23 @@ extension AgentControl {
     static func pressControl(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
         guard let label = o["label"] as? String, !label.isEmpty else { return done(fail("label is required")) }
         let low = label.lowercased()
-        let found = SelfTest.control(app, label: label)
-            ?? SelfTest.allViews(app).first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) }
+        // several views can share a label (the sidebar and the toolbar both have "Toggle sidebar"): press the one the user can see
+        let all = SelfTest.allViews(app)
+        func shown(_ v: NSView) -> Bool { !v.isHiddenOrHasHiddenAncestor && v.bounds.width > 0 && v.bounds.height > 0 }
+        let found = all.first { $0.accessibilityLabel() == label && shown($0) }
+            ?? SelfTest.control(app, label: label)
+            ?? all.first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) && shown($0) }
+            ?? all.first { ($0.accessibilityLabel() ?? "").lowercased().contains(low) && ($0 is NSControl || $0 is Pressable) }
         guard let view = found else { return done(fail("no visible control labelled \"\(label)\"; see list_controls")) }
         let before = appState(app)
-        var ok = view.accessibilityPerformPress()
+        var ok = false
+        // a plain NSButton answers accessibilityPerformPress with true without sending its action, so click it for real first
+        if let b = view as? NSButton, b.isEnabled, b.action != nil { b.performClick(nil); ok = true }
+        if !ok { ok = view.accessibilityPerformPress() }
         if !ok, let c = view as? NSControl, c.isEnabled { c.performClick(nil); ok = true }
         guard ok else { return done(fail("the control did not accept the press")) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "effect": stateDiff(before, appState(app))])
+            done(["ok": true, "pressed": view.accessibilityLabel() ?? label, "view": String(describing: type(of: view)), "effect": stateDiff(before, appState(app))])
         }
     }
 
@@ -169,6 +177,7 @@ extension AgentControl {
             guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
             w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
         }
+        guard o["index"] is Int else { return done(fail("index must be an integer")) }
         guard let i = o["index"] as? Int, let tile = app.grid.subviews.compactMap({ $0 as? PinTile }).first(where: { $0.tabID == (pins.indices.contains(i) ? pins[i].id : nil) }) else { return done(fail("index is not a pinned tile")) }
         let p = tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
         func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
@@ -186,6 +195,7 @@ extension AgentControl {
             guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
             w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
         }
+        guard o["index"] is Int else { return done(fail("index must be an integer")) }
         guard let i = o["index"] as? Int, tabRows.indices.contains(i) else { return done(fail("index is not a tab row; there are \(tabRows.count)")) }
         let r = tabRows[i].0
         app.table.scrollRowToVisible(r)

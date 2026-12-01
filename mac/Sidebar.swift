@@ -232,7 +232,9 @@ final class PinGridView: NSView {
         window?.makeFirstResponder(self)
         if mods.contains(.shift), let a = anchor ?? order.first(where: { t in tiles.contains { $0.tabID == t && $0.selected } }) ?? order.first,   // no anchor yet: the open tab, else the first tile
            let i = order.firstIndex(of: a), let j = order.firstIndex(of: id) {
-            marked = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
+            let range = Array(order[min(i, j)...max(i, j)])   // the anchor stays, so a second shift-click re-ranges from it
+            // shift+cmd adds the range to what is already marked, shift alone replaces it
+            marked = mods.contains(.command) ? order.filter { marked.contains($0) || range.contains($0) } : range
             anchor = a
         } else {
             if let k = marked.firstIndex(of: id) { marked.remove(at: k) } else { marked.append(id) }
