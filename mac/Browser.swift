@@ -783,7 +783,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func step(_ d: Int) {
         let o = orderedVisible(); guard !o.isEmpty else { return }
         let p = o.firstIndex { $0 === tab } ?? 0
-        if let i = idx(o[(p + d + o.count) % o.count].id) { show(i) }
+        let t = o[(p + d + o.count) % o.count]
+        // a tab inside a collapsed folder has no sidebar row until its folder opens, so open it before showing the tab
+        if let f = folders.first(where: { $0.id == t.folder }), !f.expanded { f.expanded = true; save() }
+        if let i = idx(t.id) { show(i) }
     }
     @objc func goTab(_ s: NSMenuItem) { let o = orderedVisible(); if o.indices.contains(s.tag), let i = idx(o[s.tag].id) { show(i) } }
 

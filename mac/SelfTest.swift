@@ -380,6 +380,33 @@ enum SelfTest {
                  : .fail("added=\(added != nil), inSpace=\(inSpace), tabFolderKept=\(tabKept)"))
         }
 
+        register("tab-step-opens-collapsed-folder") { app, done in
+            // Next Tab onto a tab in a collapsed folder opens the folder and selects that tab's sidebar row
+            let home = app.tab
+            let f = Folder(name: "SelfTest step", expanded: false, space: app.curSpace.id)
+            app.folders.append(f)
+            let t = app.makeTab(space: app.curSpace.id)
+            t.folder = f.id
+            app.tabs.append(t)
+            var reached = false
+            for _ in 0...app.orderedVisible().count {
+                app.step(1)
+                if app.tab === t { reached = true; break }
+            }
+            let expanded = f.expanded
+            let row = app.table.selectedRow
+            let selectedIsT: Bool = {
+                guard app.rows.indices.contains(row), case .tab(let r, _) = app.rows[row] else { return false }
+                return r === t
+            }()
+            app.tabs.removeAll { $0 === t }
+            app.folders.removeAll { $0 === f }
+            if let i = app.tabs.firstIndex(where: { $0 === home }) { app.show(i) }
+            done(reached && expanded && selectedIsT
+                 ? .pass("Next Tab reached the folder tab; the folder opened and its row is selected")
+                 : .fail("reached=\(reached), folderExpanded=\(expanded), rowSelected=\(selectedIsT)"))
+        }
+
         register("nav-rows-only-real-pages") { app, done in
             // Scheduled and Connectors were rows that opened the chat home: they were removed, not kept as mocks
             let titles = NavKind.allCases.map { $0.titleKey }
