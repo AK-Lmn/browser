@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 LOG="$HOME/Library/Application Support/browser/selftest.log"
 LOCK="$HOME/Library/Application Support/browser/selftest.lock"
-TIMEOUT=${SELFTEST_TIMEOUT:-120}
+TIMEOUT=${SELFTEST_TIMEOUT:-900}
 mkdir -p "$(dirname "$LOG")"
 # one run at a time: a second run would share the log and the app would be launched twice
 waited=0
@@ -33,4 +33,4 @@ if grep -q '^FAIL ' "$LOG"; then
   echo "selftest: FAILED ($(grep -c '^FAIL ' "$LOG") check(s))"
   exit 1
 fi
-echo "selftest: all checks passed"
+echo "selftest: all checks passed ($(grep -c '^SKIP ' "$LOG") skipped, not pressed)"

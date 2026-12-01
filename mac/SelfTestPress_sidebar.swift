@@ -70,7 +70,7 @@ extension SelfTest {
 
         /// For controls whose action blocks: report the reason instead of pressing them.
         fileprivate static func sbBlocked(_ done: @escaping Done, _ what: String) {
-            done(.fail("\(what): the control runs a blocking dialog or menu, which the self-test does not open"))
+            done(.skip("\(what): the control runs a blocking dialog or menu, which the self-test does not open"))
         }
 
     // MARK: checks

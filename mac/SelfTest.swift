@@ -13,7 +13,8 @@ import Cocoa
 // The body calls `done(.pass("what was seen"))` or `done(.fail("what was wrong"))`, possibly after a wait via `expect`.
 // Look controls up by the same L("key") the UI uses, so the check matches in every language.
 enum SelfTest {
-    enum Outcome { case pass(String), fail(String) }
+    /// skip: the check could not look at its control without opening a blocking dialog or menu. It is reported, not failed.
+    enum Outcome { case pass(String), fail(String), skip(String) }
     typealias Done = (Outcome) -> Void
     typealias Body = (App, @escaping Done) -> Void
 
@@ -110,6 +111,7 @@ enum SelfTest {
         switch o {
         case .pass(let d): writeLine("PASS \(id) \(d)")
         case .fail(let d): writeLine("FAIL \(id) \(d)")
+        case .skip(let d): writeLine("SKIP \(id) \(d)")
         }
     }
 
@@ -307,6 +309,35 @@ enum SelfTest {
                     done(sheet != nil && kept
                          ? .pass("confirmation sheet shown; cancel removed nothing")
                          : .fail("sheet shown \(sheet != nil), spaces \(before) -> \(app.spaces.count + 1), tabs \(tabsBefore) -> \(app.tabs.count)"))
+                }
+            }
+        }
+
+        register("space-delete-confirm-removes") { app, done in
+            // the sheet's Delete button removes the space and its tabs. Only a temporary space is deleted: the check
+            // switches to it first, so the user's own space is never the one on the sheet.
+            let back = app.curSpace, backTab = app.tab
+            let temp = Space(name: "SelfTest confirm", colorName: "brown")
+            app.spaces.append(temp)
+            app.switchSpace(app.spaces.count - 1)
+            let t = app.makeTab(space: temp.id)
+            app.tabs.append(t)
+            let before = app.spaces.count
+            app.deleteSpace()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let sheet = app.window.attachedSheet
+                if let s = sheet { app.window.endSheet(s, returnCode: .alertFirstButtonReturn) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let gone = !app.spaces.contains { $0 === temp }
+                    let tabsGone = !app.tabs.contains { $0.space == temp.id }
+                    let counted = app.spaces.count == before - 1
+                    if !gone { app.spaces.removeAll { $0 === temp }; app.tabs.removeAll { $0.space == temp.id } }
+                    if let i = app.spaces.firstIndex(where: { $0 === back }) { app.switchSpace(i) }
+                    if let k = app.idx(backTab.id) { app.show(k) }   // back on the tab the check started from
+                    app.reloadSidebar(); app.save()
+                    done(sheet != nil && gone && tabsGone && counted
+                         ? .pass("Delete on the sheet removed the temporary space and its tab")
+                         : .fail("sheet \(sheet != nil), space removed \(gone), its tabs removed \(tabsGone), spaces \(before) -> \(app.spaces.count)"))
                 }
             }
         }
