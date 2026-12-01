@@ -207,6 +207,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
+        TrafficLights.keepAligned(window)
 
         // Whole window is frosted glass (Dia/Arc look); the page floats on top as a rounded card.
         let root = NSVisualEffectView()

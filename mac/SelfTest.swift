@@ -158,11 +158,14 @@ enum SelfTest {
 
     /// The visible view whose accessibility label is `label` (the same L() string the UI sets).
     static func control(_ app: App, label: String) -> NSView? {
-        allViews(app).first { $0.accessibilityLabel() == label }
+        app.table.scrollRowToVisible(0); app.table.layoutSubtreeIfNeeded()
+        return allViews(app).first { $0.accessibilityLabel() == label }
     }
 
     static func navField(_ app: App, _ kind: NavKind) -> NavField? {
-        allViews(app).compactMap { $0 as? NavField }.first { $0.kind == kind }
+        // the nav rows sit at the top of the table; a long run of earlier checks leaves it scrolled down, where rows are not built
+        app.table.scrollRowToVisible(0); app.table.layoutSubtreeIfNeeded()
+        return allViews(app).compactMap { $0 as? NavField }.first { $0.kind == kind }
     }
 
     /// The tab's address: where it is going, or where it is.
@@ -735,5 +738,6 @@ enum SelfTest {
         seedPress_toolbar(app)
         seedPress_tools(app)
         seedAgentControl(app)
+        seedAlign(app)
     }
 }
