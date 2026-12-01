@@ -6,6 +6,11 @@ import WebKit
 // The list lives in memory only: nothing about downloads is written to disk, so private browsing leaves no record here.
 // The toolbar popover shows progress, Show in Finder, Cancel, and a Clear for finished rows.
 
+/// Shows files in Finder. A test seam: the self-test swaps `show` to record the call and still reveals for real.
+enum FinderReveal {
+    static var show: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
+}
+
 final class DownloadItem {
     enum State { case running, done, failed, canceled }
     var name: String
@@ -17,8 +22,17 @@ final class DownloadItem {
 
     init(name: String, download: WKDownload) { self.name = name; self.download = download }
 
-    /// Stops the transfer. WebKit then calls didFailWithError with NSURLErrorCancelled, which removes the partial file.
-    func cancel() { download?.cancel(nil) }
+    /// Set by DownloadManager: settles a row whose cancel completed without a delegate call.
+    fileprivate var cancelDone: ((DownloadItem) -> Void)?
+
+    /// Stops the transfer. WebKit normally calls didFailWithError with NSURLErrorCancelled, which removes the partial file.
+    /// The cancel completion is the fallback: WebKit can complete the cancel without that call, which left the row running.
+    func cancel() {
+        download?.cancel { [weak self] _ in
+            guard let self else { return }
+            self.cancelDone?(self)
+        }
+    }
 }
 
 final class DownloadManager: NSObject, WKDownloadDelegate {
@@ -41,6 +55,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
     func adopt(_ d: WKDownload) {
         let item = DownloadItem(name: DownloadManager.safeName(d.originalRequest?.url?.lastPathComponent ?? ""), download: d)
         d.delegate = self
+        item.cancelDone = { [weak self] it in self?.settleCanceled(it) }
         items.insert(item, at: 0)
         let p: Progress? = d.progress
         item.progressObs = p?.observe(\.fractionCompleted, options: [.new]) { [weak self, weak item] _, change in
@@ -54,6 +69,12 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
 
     func clearFinished() {
         items.removeAll { $0.state != .running }
+        changed()
+    }
+
+    /// Drops one row (the self-test uses it to remove only the rows it made).
+    func forget(_ item: DownloadItem) {
+        items.removeAll { $0 === item }
         changed()
     }
 
@@ -84,12 +105,20 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
         item.state = .done
         item.fraction = 1
         finish(item)
-        if let u = item.destination { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+        if let u = item.destination { FinderReveal.show([u]) }
     }
 
     // MARK: helpers
 
     private func item(for d: WKDownload) -> DownloadItem? { items.first { $0.download === d } }
+
+    /// A cancel that completed while the row still ran: mark it canceled and drop the partial file.
+    private func settleCanceled(_ item: DownloadItem) {
+        guard item.state == .running else { return }
+        item.state = .canceled
+        if let u = item.destination { try? FileManager.default.removeItem(at: u) }
+        finish(item)
+    }
 
     private func finish(_ item: DownloadItem) {
         item.download = nil
@@ -209,7 +238,7 @@ final class DownloadsPopover: NSPopover, NSPopoverDelegate {
         var buttons: [NSView] = []
         if item.state == .done {
             let show = HoverButton(symbol: "folder", key: "tip.download_show", size: 12, box: 24)
-            show.onClick = { [weak item] in if let u = item?.destination { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+            show.onClick = { [weak item] in if let u = item?.destination { FinderReveal.show([u]) } }
             buttons.append(show)
         }
         if item.state == .running {

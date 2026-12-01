@@ -56,13 +56,9 @@ final class Simulator {
             toast(L("sim.dry"), L("sim.dry_body", ["host": url.host ?? ustr])); running = false; return
         }
         q.async { [self] in
-            guard FileManager.default.isExecutableFile(atPath: Simulator.xcrun) else {
-                toast(L("sim.xcode_title"), L("sim.xcode_body"),
-                      action: (L("sim.copy_cmd"), { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("xcode-select --install", forType: .string) }))
-                running = false; return
+            guard FileManager.default.isExecutableFile(atPath: Simulator.xcrun), run(["--find", "simctl"], timeout: 10).code == 0 else {
+                emulateInApp(); return
             }
-            let f = run(["--find", "simctl"], timeout: 10)
-            if f.code != 0 { fail(L("sim.f.unavailable"), details: "simctl unavailable. Install Xcode and open it once to finish setup.\n\nxcrun --find simctl\n\(f.err)"); return }
             let shown = DispatchWorkItem { [self] in toast(nil, L("sim.opening")) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: shown)
             func done() { shown.cancel() }
@@ -76,7 +72,7 @@ final class Simulator {
                 let a = run(["simctl", "list", "devices", "available", "--json"], timeout: 15)
                 let avail = Simulator.devices(a.out).filter { $0.runtime.contains("iOS") && $0.name.hasPrefix("iPhone") }
                 guard let pick = Simulator.prefer(avail, last: UserDefaults.standard.string(forKey: "sim.lastUDID")) else {
-                    done(); fail(L("sim.f.no_iphone"), details: "No iPhone simulator is installed. Add one in Xcode > Settings > Platforms"); return
+                    done(); emulateInApp(); return
                 }
                 name = pick.name; target = pick.udid
                 toast(nil, L("sim.booting", ["name": name]), sticky: true)
@@ -98,6 +94,66 @@ final class Simulator {
             toast(nil, L("sim.opened", ["name": name])); running = false
         }
     }
+    /// No Xcode needed: preview the current tab in the built-in iPhone emulation instead.
+    private func emulateInApp() {
+        DispatchQueue.main.async { [self] in
+            (NSApp.delegate as? App)?.setDevice("iphone15")
+            ToastCenter.show(ToastSpec(title: nil, body: L("sim.fallback"), actionTitle: nil, action: nil, sticky: false, id: "sim"))
+            running = false
+        }
+    }
+
+    // MARK: Android (Android SDK only, no Xcode): adb + emulator
+    static func sdkTool(_ rel: String) -> String? {
+        let env = ProcessInfo.processInfo.environment
+        let roots = [env["ANDROID_HOME"], env["ANDROID_SDK_ROOT"], NSHomeDirectory() + "/Library/Android/sdk", "/opt/homebrew/share/android-commandlinetools"].compactMap { $0 }
+        return roots.map { $0 + "/" + rel }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    func runTool(_ path: String, _ args: [String], timeout: TimeInterval = 20) -> Result {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+        let o = Pipe(); p.standardOutput = o; p.standardError = o
+        do { try p.run() } catch { return Result(code: 127, out: "", err: error.localizedDescription) }
+        let kill = DispatchWorkItem { p.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: kill)
+        let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); kill.cancel()
+        return Result(code: p.terminationStatus, out: String(decoding: d, as: UTF8.self), err: "")
+    }
+    func openAndroid(_ url: URL) {
+        if running { toast(nil, L("sim.already")); return }
+        running = true
+        q.async { [self] in
+            guard let adb = Simulator.sdkTool("platform-tools/adb") else {
+                DispatchQueue.main.async { (NSApp.delegate as? App)?.setDevice("pixel8") }
+                toast(L("sim.android_title"), L("sim.android_missing"),
+                      action: (L("sim.copy_cmd"), { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("brew install --cask android-commandlinetools", forType: .string) }))
+                running = false; return
+            }
+            func hasDevice() -> Bool { runTool(adb, ["devices"]).out.split(separator: "\n").dropFirst().contains { $0.hasSuffix("device") } }
+            if !hasDevice() {
+                guard let emu = Simulator.sdkTool("emulator/emulator"),
+                      let avd = runTool(emu, ["-list-avds"]).out.split(separator: "\n").map(String.init).first(where: { !$0.isEmpty && !$0.hasPrefix("INFO") }) else {
+                    fail(L("sim.f.no_avd"), details: "No Android virtual device. Create one with avdmanager, or start any device and retry"); return
+                }
+                toast(nil, L("sim.booting", ["name": avd]), sticky: true)
+                let p = Process(); p.executableURL = URL(fileURLWithPath: emu); p.arguments = ["-avd", avd]
+                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                do { try p.run() } catch { fail(L("sim.f.boot"), details: error.localizedDescription); return }
+                _ = runTool(adb, ["wait-for-device"], timeout: 120)
+                var n = 0
+                while runTool(adb, ["shell", "getprop", "sys.boot_completed"]).out.trimmingCharacters(in: .whitespacesAndNewlines) != "1" && n < 60 { Thread.sleep(forTimeInterval: 2); n += 1 }
+            }
+            let r = runTool(adb, ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url.absoluteString])
+            if r.code != 0 { fail(L("sim.f.open"), details: "adb shell am start\n\(r.out)"); return }
+            // Mirror the screen in a window when Genymobile/scrcpy is installed (brew install scrcpy)
+            if let sc = ["/opt/homebrew/bin/scrcpy", "/usr/local/bin/scrcpy"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+                let p = Process(); p.executableURL = URL(fileURLWithPath: sc); p.arguments = ["--no-audio"]
+                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                if (NSRunningApplication.runningApplications(withBundleIdentifier: "scrcpy").isEmpty) { try? p.run() }
+            }
+            toast(nil, L("sim.opened", ["name": "Android"])); running = false
+        }
+    }
+
     static func openApp() {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-a", "Simulator"]
         try? p.run(); p.waitUntilExit()
@@ -139,6 +195,10 @@ extension App {
             ToastCenter.show(ToastSpec(body: L("toast.sim_web_only"), id: "sim")); return
         }
         Simulator.shared.open(u)
+    }
+    @objc func openInAndroid() {
+        guard !tabs.isEmpty, let u = Simulator.webURL(for: tabURL(tab)) else { return }
+        Simulator.shared.openAndroid(u)
     }
     @objc func menuSimulator(_ s: NSMenuItem) { if let t = tabFrom(s) { openInSimulatorTab(t) } }
 }

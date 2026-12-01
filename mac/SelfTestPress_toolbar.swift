@@ -10,8 +10,8 @@ import WebKit
 //   usage-chip            -> usage-chip-opens-breakdown (the chip's onClick is toggleUsage, the same call that check makes)
 //   toolbar-private-badge -> private-badge-is-a-label-not-a-button (the badge is a label, not a control)
 //
-// Downloads: Clear finished, Cancel and Show in Finder exist only on a download row. A row needs a live WKDownload, which a
-// self-test cannot make without downloading a file, so those three checks fail with that reason when no row is on screen.
+// Downloads: Clear finished, Cancel and Show in Finder exist only on a download row. The three download checks make their
+// row from a loopback attachment (SelfTestServer.swift), so the row comes from the real WKWebView download path.
 
 extension SelfTest {
 
@@ -287,61 +287,80 @@ extension SelfTest {
 
         // downloads popover: these need a download row (see the header)
 
+        // Each check downloads a real attachment from the loopback fixture server (SelfTestServer.swift), so the rows are
+        // the ones WKWebView's download path makes. The row and its file are removed when the check ends.
+
         register("downloads-show-finder") { app, done in
-            tbWithDownloads(app, done) {
-                let pop = DownloadsPopover.shared
-                guard let s = tbDownloadButton(L("tip.download_show")) else {
-                    pop.performClose(nil)
-                    return done(.fail("no finished download row: Show in Finder is not on screen"))
-                }
-                tbPress(s)
-                expect(within: 4, { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" },
-                       pass: "Finder came forward with the file selected",
-                       fail: "Finder did not come forward") { o in
-                    NSApp.activate(ignoringOtherApps: true)   // hand focus back to the browser
-                    pop.performClose(nil)
-                    done(o)
+            withFixtureDownload(app, slow: false, state: .done, done) { row, finish in
+                tbWithDownloads(app, finish) {
+                    let pop = DownloadsPopover.shared
+                    guard let s = tbDownloadButton(L("tip.download_show")) else {
+                        pop.performClose(nil)
+                        return finish(.fail("finished download row has no Show in Finder button"))
+                    }
+                    // The test seam records the reveal call; the real reveal still runs.
+                    let real = FinderReveal.show
+                    var revealed: [URL] = []
+                    FinderReveal.show = { urls in revealed += urls; real(urls) }
+                    let restore = { FinderReveal.show = real; NSApp.activate(ignoringOtherApps: true); pop.performClose(nil) }
+                    tbPress(s)
+                    let file = row.destination
+                    // Asserted through the seam, not through Finder coming forward: with the screen locked, loginwindow
+                    // stays in front and Finder never can, so the front-app check would fail for a reason that is not the app's.
+                    expect(within: 2, { file != nil && revealed.contains(file!) },
+                           pass: "Show in Finder asked the system to reveal the downloaded file",
+                           fail: "Show in Finder did not reveal the downloaded file") { o in
+                        restore()
+                        finish(o)
+                    }
                 }
             }
         }
 
         register("downloads-clear") { app, done in
-            tbWithDownloads(app, done) {
-                let pop = DownloadsPopover.shared
-                guard let c = tbDownloadButton(L("tip.download_clear")) else {
-                    pop.performClose(nil)
-                    return done(.fail("no download row: Clear finished is not on screen"))
-                }
-                guard c.isEnabled else {
-                    pop.performClose(nil)
-                    return done(.fail("Clear finished is disabled: no finished download to clear"))
-                }
-                let before = DownloadManager.shared.items.count
-                tbPress(c)
-                expect(within: 2, { DownloadManager.shared.items.count < before },
-                       pass: "finished downloads were removed from the list",
-                       fail: "download list unchanged after Clear finished") { o in
-                    pop.performClose(nil)
-                    done(o)
+            withFixtureDownload(app, slow: false, state: .done, done) { row, finish in
+                tbWithDownloads(app, finish) {
+                    let pop = DownloadsPopover.shared
+                    guard let c = tbDownloadButton(L("tip.download_clear")) else {
+                        pop.performClose(nil)
+                        return finish(.fail("finished download row has no Clear finished button"))
+                    }
+                    guard c.isEnabled else {
+                        pop.performClose(nil)
+                        return finish(.fail("Clear finished is disabled with a finished download in the list"))
+                    }
+                    tbPress(c)
+                    expect(within: 2, { !DownloadManager.shared.items.contains { $0 === row } },
+                           pass: "finished download was removed from the list",
+                           fail: "download row still listed after Clear finished") { o in
+                        pop.performClose(nil)
+                        finish(o)
+                    }
                 }
             }
         }
 
         register("downloads-cancel") { app, done in
-            tbWithDownloads(app, done) {
-                let pop = DownloadsPopover.shared
-                guard let c = tbDownloadButton(L("tip.download_cancel")) else {
-                    pop.performClose(nil)
-                    return done(.fail("no running download: Cancel download is not on screen"))
-                }
-                let canceled = { DownloadManager.shared.items.filter { $0.state == .canceled }.count }
-                let before = canceled()
-                tbPress(c)
-                expect(within: 4, { canceled() > before },
-                       pass: "running download moved to canceled",
-                       fail: "download still running after Cancel") { o in
-                    pop.performClose(nil)
-                    done(o)
+            withFixtureDownload(app, slow: true, state: .running, done) { row, finish in
+                tbWithDownloads(app, finish) {
+                    let pop = DownloadsPopover.shared
+                    guard let c = tbDownloadButton(L("tip.download_cancel")) else {
+                        pop.performClose(nil)
+                        return finish(.fail("running download row has no Cancel button"))
+                    }
+                    // Cancel a transfer that is under way: wait until WebKit has the response and picked the file (body flowing).
+                    expect(within: 8, { row.destination != nil },
+                           pass: "download is transferring",
+                           fail: "download never started transferring (fraction \(row.fraction), destination \(String(describing: row.destination)))") { started in
+                        guard case .pass = started else { pop.performClose(nil); return finish(started) }
+                        tbPress(c)
+                        expect(within: 4, { row.state == .canceled },
+                               pass: "running download moved to canceled",
+                               fail: "download still \(row.state) after Cancel (fraction \(row.fraction))") { o in
+                            pop.performClose(nil)
+                            finish(o)
+                        }
+                    }
                 }
             }
         }

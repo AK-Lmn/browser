@@ -249,7 +249,7 @@ extension App {
         setPane(.chat, on: !visibleChat)
     }
     @objc func focusBrowser() { if tabs.indices.contains(cur) { window.makeFirstResponder(tab.web) } }
-    @objc func revealFiles() { NSWorkspace.shared.activateFileViewerSelecting([statsURL.deletingLastPathComponent()]) }
+    @objc func revealFiles() { FinderReveal.show([statsURL.deletingLastPathComponent()]) }
 
     @objc func showChooser() {
         guard let root = window.contentView else { return }

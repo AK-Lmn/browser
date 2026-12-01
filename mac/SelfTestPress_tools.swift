@@ -310,21 +310,24 @@ extension SelfTest {
                pass: "the page took focus", fail: "focus did not move to the page", done)
     }
 
-    /// Finder comes to the front on the files folder. Brings this app back afterwards.
+    /// Files asks the system to reveal the files folder in Finder. Asserted through the FinderReveal seam: with the screen
+    /// locked, loginwindow keeps the front and Finder cannot come forward, so the front-app check cannot be the assertion.
+    /// The real reveal still runs, and the front app is written into the PASS line for the record.
     private static func finderComes(_ app: App, _ done: @escaping Done, press: () -> Bool) {
-        // A user presses Files while this app is the active one. Finder only comes forward from an active app,
-        // so make this app active and key first, as the user has it.
-        NSApp.activate(ignoringOtherApps: true)
-        app.window.makeKeyAndOrderFront(nil)
-        guard press() else { return done(.fail("Files control not found")) }
-        expect(within: 5, { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" },
-               pass: "Finder came to the front on the files folder",
-               fail: "Finder did not come to the front", { o in
-            // Read the frontmost app when the wait has ended, so the FAIL line says which app held the front instead.
+        let folder = app.statsURL.deletingLastPathComponent()
+        let real = FinderReveal.show
+        var revealed: [URL] = []
+        FinderReveal.show = { urls in revealed += urls; real(urls) }
+        let restore = { FinderReveal.show = real }
+        guard press() else { restore(); return done(.fail("Files control not found")) }
+        expect(within: 3, { revealed.contains(folder) },
+               pass: "Files asked Finder to reveal the files folder",
+               fail: "Files did not reveal the files folder (revealed \(revealed.count) item(s))", { o in
+            restore()
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             NSApp.activate(ignoringOtherApps: true)
             app.window.makeKeyAndOrderFront(nil)
-            if case .fail(let m) = o { done(.fail("\(m) (frontmost: \(front))")) } else { done(o) }
+            if case .pass(let m) = o { done(.pass("\(m) (frontmost: \(front))")) } else { done(o) }
         })
     }
 

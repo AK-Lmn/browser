@@ -336,16 +336,31 @@ extension SelfTest {
             guard let item = menuItem(action: #selector(App.togglePlus), tag: 0) else {
                 return done(.fail("Quick Panel item not in the Tab menu"))
             }
-            if app.plus.isShown { app.plus.performClose(nil) }
-            // A menu is pressed in the active app; a transient popover closes when its app is not active.
-            NSApp.activate(ignoringOtherApps: true)
-            app.window.makeKeyAndOrderFront(nil)
-            guard pmPress(app, item) else { return done(.fail("Quick Panel item disabled or not sent")) }
-            let state = "side shown \(app.sideShown), button hidden \(app.plusBtn.isHiddenOrHasHiddenAncestor), button in window \(app.plusBtn.window != nil), item target is app \(item.target === app), shown at once \(app.plus.isShown), key \(app.window.isKeyWindow)"
-            expect(within: 2, { app.plus.isShown }, pass: "quick panel popover shown",
-                   fail: "quick panel not shown after the menu item (\(state))") { o in
-                if app.plus.isShown { app.plus.performClose(nil) }
-                done(o)
+            // Start from a settled closed state. A close is animated and isShown stays true until it ends, so a press made
+            // right after performClose would read the popover as open and close it again. Wait for the close, then 0.5 s.
+            func press() {
+                // A menu is pressed in the active app; a transient popover closes when its app is not active.
+                NSApp.activate(ignoringOtherApps: true)
+                app.window.makeKeyAndOrderFront(nil)
+                guard pmPress(app, item) else { return done(.fail("Quick Panel item disabled or not sent")) }
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                let state = "side shown \(app.sideShown), button hidden \(app.plusBtn.isHiddenOrHasHiddenAncestor), button in window \(app.plusBtn.window != nil), item target is app \(item.target === app), shown at once \(app.plus.isShown), key \(app.window.isKeyWindow), app active \(NSApp.isActive), frontmost \(front), justClosed \(PopoverToggle.justClosed(app.plus)), button visible rect \(app.plusBtn.visibleRect), button frame \(app.plusBtn.frame), window visible \(app.plusBtn.window?.isVisible ?? false), tabs \(app.tabs.count)"
+                expect(within: 2, { app.plus.isShown }, pass: "quick panel popover shown",
+                       fail: "quick panel not shown after the menu item (\(state))") { o in
+                    if app.plus.isShown { app.plus.performClose(nil) }
+                    done(o)
+                }
+            }
+            let settle = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { press() } }
+            if app.plus.isShown {
+                app.plus.performClose(nil)
+                expect(within: 2, { !app.plus.isShown }, pass: "quick panel closed before the press",
+                       fail: "quick panel still shown 2 s after performClose") { o in
+                    guard case .pass = o else { return done(o) }
+                    settle()
+                }
+            } else {
+                settle()
             }
         }
 
