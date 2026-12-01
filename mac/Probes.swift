@@ -310,7 +310,8 @@ extension App {
     // MARK: chips (cheap in-process state only; no polling)
     func refreshChips() {
         let c = statusBar.chips
-        guard c.count == 7 else { return }
+        guard c.count == 8 else { return }
+        refreshUsageChip(c["usage"]!)
         let a = keepAwake
         let awakeText = a.isOn ? (a.remaining ?? L("awake.on")) : L("awake.off")
         c["keepAwake"]!.set(count: nil, text: awakeText,
@@ -344,7 +345,32 @@ extension App {
             default: return L("conn.d_chat") } }.joined(separator: ", ")
         c["connections"]!.set(count: ok, text: nil, tip: L("tip.conn", ["desc": desc]), active: connectionsPop.open, badge: false)
     }
-    var statusChipList: [(String, StatusChip)] { ["keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
+    // MARK: usage chip: today's page loads from stats.jsonl against a daily budget. Read on demand, never polled.
+    static let usageBudget = 200   // page loads per day; a target shown in the tooltip, not a measurement
+    /// nil means the file exists but cannot be read. A missing file is an honest zero (nothing recorded yet).
+    static func usageLoads(from file: URL) -> Int? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return 0 }
+        guard let h = try? FileHandle(forReadingFrom: file) else { return nil }
+        try? h.close()
+        guard (try? String(contentsOf: file, encoding: .utf8)) != nil else { return nil }
+        return DayStats.today(from: file, blocked: 0).loads
+    }
+    func refreshUsageChip(_ chip: StatusChip) {
+        if usage == nil { usage = App.usageLoads(from: statsURL).map { .loads($0) } ?? .failed }
+        switch usage! {
+        case .loads(let n):
+            let pct = Int((Double(n) / Double(App.usageBudget) * 100).rounded())
+            chip.set(count: nil, text: "\(pct)%", tip: L("tip.usage", ["n": n, "budget": App.usageBudget, "pct": pct]), active: false, badge: false)
+            chip.icon.image = sym("gauge.with.dots.needle.33percent", 12, .medium, desc: L("chip.usage"))
+            chip.dotColor = pct >= 100 ? Theme.warn : nil
+        case .failed:
+            chip.set(count: nil, text: "!", tip: L("tip.usage_failed"), active: false, badge: true)
+            chip.icon.image = sym("exclamationmark.triangle", 12, .medium, desc: L("usage.failed"))
+            chip.dotColor = nil
+        }
+    }
+    @objc func refreshUsage() { usage = nil; refreshChips() }
+    var statusChipList: [(String, StatusChip)] { ["usage", "keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"].compactMap { k in statusBar.chips[k].map { (k, $0) } } }
 
     func awakeTick() {
         awakeTimer?.invalidate(); awakeTimer = nil

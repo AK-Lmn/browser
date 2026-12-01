@@ -151,7 +151,7 @@ final class StatusBar: Surface {
     let refresh = HoverButton(symbol: "arrow.clockwise", key: "tip.reload_page", size: 11, box: 20)
     let chips: [String: StatusChip] = {
         var d: [String: StatusChip] = [:]
-        for (k, sym) in [("keepAwake", "cup.and.saucer"), ("updates", "arrow.down.circle"), ("resources", "memorychip"),
+        for (k, sym) in [("usage", "gauge.with.dots.needle.33percent"), ("keepAwake", "cup.and.saucer"), ("updates", "arrow.down.circle"), ("resources", "memorychip"),
                          ("terminal", "terminal"), ("ports", "powerplug"), ("remote", "network"), ("connections", "server.rack")] {
             d[k] = StatusChip(symbol: sym, label: L("chip." + k))
         }
@@ -176,7 +176,7 @@ final class StatusBar: Surface {
         left.orientation = .horizontal; left.spacing = 12; left.alignment = .centerY; left.translatesAutoresizingMaskIntoConstraints = false
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         cluster.orientation = .horizontal; cluster.spacing = 2; cluster.alignment = .centerY; cluster.translatesAutoresizingMaskIntoConstraints = false
-        for k in ["keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"] { cluster.addArrangedSubview(chips[k]!) }
+        for k in ["usage", "keepAwake", "updates", "resources", "terminal", "ports", "remote", "connections"] { cluster.addArrangedSubview(chips[k]!) }
         cluster.setContentCompressionResistancePriority(.required, for: .horizontal)
         let right = NSStackView(views: [message, sep(), cluster, refresh])
         right.orientation = .horizontal; right.spacing = 8; right.alignment = .centerY; right.translatesAutoresizingMaskIntoConstraints = false

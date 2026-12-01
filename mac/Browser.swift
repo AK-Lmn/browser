@@ -117,6 +117,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     let scanner = PortScanner(), sampler = ProcSampler(), updater = UpdateChecker()
     var connSnap = ConnSnapshot()
     var portsOurs: Int?, portsOther: Int?
+    enum Usage { case loads(Int), failed }
+    var usage: Usage?
     var resSummary: String?
     var updateInfos: [UpdateInfo] = []
     var updateVersions: (bun: String, app: String) = ("?", "?")
@@ -292,6 +294,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         statusBar.refresh.onClick = { [weak self] in self?.reloadOrStop() }
         for (k, c) in statusChipList {
             switch k {
+            case "usage": c.onClick = { [weak self] in self?.refreshUsage() }
             case "keepAwake": c.onClick = { [weak self] in self?.toggleKeepAwake() }; c.onSecondary = { [weak self, weak c] in if let c = c { self?.keepAwakeMenu(from: c) } }
             case "updates": c.onClick = { [weak self] in self?.toggleUpdates() }
             case "resources": c.onClick = { [weak self] in self?.toggleResources() }
@@ -1141,6 +1144,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         line += "\n"
         if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
         else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
+        if case .loads = usage { usage = nil; refreshChips() }   // a failed read stays failed until the user presses Refresh
     }
     @objc func showStats() {
         addTab(url: nil)
