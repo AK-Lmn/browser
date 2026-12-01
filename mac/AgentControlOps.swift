@@ -55,6 +55,7 @@ extension AgentControl {
         case "list_controls": listControls(app, done); return true
         case "press_control": pressControl(o, app, done); return true
         case "menu": menuItem(o, app, done); return true
+        case "click_row": clickRow(o, app, done); return true
         case "click_pin": clickPin(o, app, done); return true
         case "select_pins": selectPins(o, app, done); return true
         default: return false
@@ -172,6 +173,27 @@ extension AgentControl {
         guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
         w.sendEvent(d); w.sendEvent(u)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
+    }
+
+    /// Real mouse click on tab row `index` (0-based among the tab rows of the list, not the pinned grid), with `shift` held, or `key: "delete"`.
+    static func clickRow(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {
+        guard let w = app.window else { return done(fail("no window")) }
+        let tabRows: [(Int, UUID)] = app.rows.enumerated().compactMap { if case .tab(let t, _) = $0.element { return ($0.offset, t.id) }; return nil }
+        func report() { done(["ok": true, "rows": tabRows.count, "marked": tabRows.indices.filter { app.markedRows.contains(tabRows[$0].1) }, "tabs": app.tabs.count]) }
+        if o["key"] as? String == "delete" {
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) else { return done(fail("no key event")) }
+            w.sendEvent(e); return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { report() }
+        }
+        guard let i = o["index"] as? Int, tabRows.indices.contains(i) else { return done(fail("index is not a tab row; there are \(tabRows.count)")) }
+        let r = tabRows[i].0
+        app.table.scrollRowToVisible(r)
+        let rect = app.table.rect(ofRow: r)
+        let p = app.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        let flags: NSEvent.ModifierFlags = o["shift"] as? Bool == true ? [.shift] : []
+        func ev(_ t: NSEvent.EventType) -> NSEvent? { NSEvent.mouseEvent(with: t, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) }
+        guard let d = ev(.leftMouseDown), let u = ev(.leftMouseUp) else { return done(fail("no mouse event")) }
+        NSApp.postEvent(d, atStart: false); NSApp.postEvent(u, atStart: false)   // queued, not sent: NSTableView.mouseDown tracks the mouse and waits for the up event in the queue
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { report() }
     }
 
     static func menuItem(_ o: [String: Any], _ app: App, _ done: @escaping ([String: Any]) -> Void) {

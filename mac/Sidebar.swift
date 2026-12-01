@@ -315,6 +315,9 @@ final class RowCell: NSView {
     var isCurrent = false
     var divider = false
     var closeBtn: TabButton?
+    var tabID: UUID?
+    weak var app: App?
+    var marked = false { didSet { needsDisplay = true } }   // part of a shift-click multi-selection
     var clickAction: (() -> Void)?
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
@@ -326,6 +329,12 @@ final class RowCell: NSView {
         if divider {
             NSColor.separatorColor.setFill()
             NSRect(x: 9, y: SB.dividerInset, width: bounds.width - 18, height: 1).fill()
+        }
+        if marked {
+            let box = NSRect(x: 8, y: (divider ? bounds.height - SB.rowH : 0) + 2, width: bounds.width - 16, height: SB.rowH - 4)
+            let path = NSBezierPath(roundedRect: box, xRadius: SB.rowRadius, yRadius: SB.rowRadius)
+            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill(); path.fill()
+            path.lineWidth = 1.5; NSColor.controlAccentColor.setStroke(); path.stroke()
         }
         if hover && !isCurrent {
             let top = divider ? bounds.height - SB.rowH : 0
@@ -445,11 +454,17 @@ final class RowCell: NSView {
                 x.widthAnchor.constraint(equalToConstant: 18), x.heightAnchor.constraint(equalToConstant: 18),
             ])
             menu = app.tabMenu(t)
+            tabID = t.id; self.app = app; marked = app.markedRows.contains(t.id)
             setAccessibilityLabel(t.title)
         }
         setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// Right-click on one of several shift-selected rows offers actions for the whole selection.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let id = tabID, let a = app, a.markedRows.count > 1, a.markedRows.contains(id) { return a.rowSelectionMenu(a.markedRows) }
+        return super.menu(for: event)
+    }
 }
 
 // MARK: footer: library button, space dots, space menu
@@ -486,4 +501,24 @@ final class SpaceDotsView: NSView {
 }
 
 /// The sidebar's table: a click on an inactive window selects the row at once instead of only bringing the window forward.
-final class SidebarTable: NSTableView { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+final class SidebarTable: NSTableView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    var onDelete: (() -> Void)?
+    var onEscape: (() -> Void)?
+    var onShiftClick: ((Int) -> Bool)?   // row clicked with shift held; true when handled (NSTableView never asks shouldSelectRow for a shift-click)
+    override func mouseDown(with e: NSEvent) {
+        if e.modifierFlags.contains(.shift), e.clickCount < 2 {
+            let r = row(at: convert(e.locationInWindow, from: nil))
+            if r >= 0, onShiftClick?(r) == true { return }
+        }
+        super.mouseDown(with: e)
+    }
+    override func keyDown(with e: NSEvent) {
+        switch e.keyCode {
+        case 51, 117: onDelete?()   // Delete, Forward Delete: closes the shift-selected tabs
+        case 53: onEscape?()
+        default: super.keyDown(with: e)
+        }
+    }
+}

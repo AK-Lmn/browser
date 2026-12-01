@@ -100,7 +100,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var plus = PlusPopover(app: self)
     var plusBtn: NSButton!
     var tipScheduled = false
-    let table = NSTableView()
+    let table = SidebarTable()
+    var markedRows: [UUID] = []   // tab rows selected with shift-click, in list order
+    var rowAnchor: UUID?
     let tint = TintView()
     let grid = PinGridView()
     let sep1 = NSBox()
@@ -240,6 +242,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         grid.translatesAutoresizingMaskIntoConstraints = false
         grid.onDelete = { [weak self] ids in self?.closePinned(ids) }
+        table.onDelete = { [weak self] in if let s = self, !s.markedRows.isEmpty { let ids = s.markedRows; s.markedRows = []; s.rowAnchor = nil; s.closePinned(ids) } }
+        table.onShiftClick = { [weak self] r in
+            guard let s = self, s.rows.indices.contains(r), case .tab(let t, _) = s.rows[r] else { return false }
+            s.rowShiftSelect(t); return true   // select a range, do not switch tabs
+        }
+        table.onEscape = { [weak self] in self?.markedRows = []; self?.rowAnchor = nil; self?.paintRows() }
         // a custom box filled with the separator colour: it has no intrinsic height, so the 1 pt constraint below sets it
         sep1.translatesAutoresizingMaskIntoConstraints = false; sep1.boxType = .custom; sep1.borderWidth = 0
         sep1.fillColor = .separatorColor; sep1.contentViewMargins = .zero
@@ -816,6 +824,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func reloadSidebar() {
         guard tabs.indices.contains(cur), curSpace != nil else { return }
+        markedRows.removeAll { id in !tabs.contains { $0.id == id } }
         rebuildRows(); table.reloadData()
         let me = tabs[cur]
         if let r = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false }) { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
@@ -840,7 +849,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func tableView(_ t: NSTableView, shouldSelectRow row: Int) -> Bool {
         guard rows.indices.contains(row) else { return false }
         switch rows[row] {
-        case .tab(let tb, _): DispatchQueue.main.async { if let i = self.idx(tb.id) { self.show(i) } }
+        case .tab(let tb, _):
+            if !markedRows.isEmpty { markedRows = []; rowAnchor = nil; paintRows() }
+            DispatchQueue.main.async { if let i = self.idx(tb.id) { self.show(i) } }
         case .folder(let f):
             // a double click renames the folder (rowDouble); only the first click of the pair toggles it
             let clicks = NSApp.currentEvent?.clickCount ?? 1
@@ -849,6 +860,22 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         case .newTab: break   // two buttons (New Tab | New Agent) handle their own clicks; selecting the row must not open a tab
         }
         return false
+    }
+    /// Shift-click in the tab list: mark every tab row from the anchor (the open tab until one is set) to the clicked row.
+    func rowShiftSelect(_ tb: Tab) {
+        let ids: [UUID] = rows.compactMap { if case .tab(let t, _) = $0 { return t.id }; return nil }
+        let a = rowAnchor.flatMap { ids.contains($0) ? $0 : nil } ?? (tabs.indices.contains(cur) && ids.contains(tabs[cur].id) ? tabs[cur].id : ids.first)
+        guard let anchor = a, let i = ids.firstIndex(of: anchor), let j = ids.firstIndex(of: tb.id) else { return }
+        markedRows = Array(ids[min(i, j)...max(i, j)]); rowAnchor = anchor
+        window?.makeFirstResponder(table); paintRows()
+    }
+    func paintRows() {
+        for r in rows.indices { if let c = table.view(atColumn: 0, row: r, makeIfNecessary: false) as? RowCell { c.marked = c.tabID.map { markedRows.contains($0) } ?? false } }
+    }
+    func rowSelectionMenu(_ ids: [UUID]) -> NSMenu {
+        let m = NSMenu()
+        let close = m.addItem(withTitle: L("ctx.close_n", ["n": "\(ids.count)"]), action: #selector(menuCloseSelected(_:)), keyEquivalent: ""); close.target = self; close.representedObject = ids
+        return m
     }
     @objc func closeRow(_ b: TabButton) { if let i = idx(b.tabID) { close(at: i) } }
 
@@ -1384,5 +1411,6 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func applicationWillTerminate(_ n: Notification) { saveNow(); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
+
 
 
