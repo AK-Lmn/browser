@@ -59,7 +59,8 @@ final class Folder {
     var name: String
     var expanded: Bool
     var space: UUID
-    init(id: UUID = UUID(), name: String, expanded: Bool = false, space: UUID) { self.id = id; self.name = name; self.expanded = expanded; self.space = space }
+    var icon: String?   // emoji shown in place of folder.fill; set by Cmd-click grouping (Folders.swift), nil for older sessions
+    init(id: UUID = UUID(), name: String, expanded: Bool = false, space: UUID, icon: String? = nil) { self.id = id; self.name = name; self.expanded = expanded; self.space = space; self.icon = icon }
 }
 
 final class Space {
@@ -345,8 +346,14 @@ final class RowCell: NSView {
                 toolTip = L(k.tipKey); setAccessibilityLabel(L(k.titleKey))
             }
         case .folder(let f):
-            let g = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
-            g.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor)
+            let g: NSView
+            if let e = f.icon {
+                let ev = label(e, .regular, .labelColor); ev.font = .systemFont(ofSize: 14); ev.alignment = .center
+                ev.setContentHuggingPriority(.required, for: .horizontal); g = ev
+            } else {
+                let s = RowCell.symbol("folder.fill", 15, .regular, .secondaryLabelColor)
+                s.symbolConfiguration = .init(hierarchicalColor: .secondaryLabelColor); g = s
+            }
             let l = label(f.name, .semibold, .labelColor)
             l.setContentHuggingPriority(.required, for: .horizontal)
             let ch = RowCell.symbol(f.expanded ? "chevron.down" : "chevron.right", 11, .semibold, .tertiaryLabelColor)

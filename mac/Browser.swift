@@ -422,7 +422,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         let sp: [[String: Any]] = spaces.map { s in
             let mine = saved.filter { $0.space == s.id }
             let fl: [[String: Any]] = folders.filter { $0.space == s.id }.map { f in
-                ["id": f.id.uuidString, "name": f.name, "expanded": f.expanded,
+                ["id": f.id.uuidString, "name": f.name, "expanded": f.expanded, "icon": f.icon ?? NSNull(),
                  "tabs": mine.filter { !$0.pinned && $0.folder == f.id }.map { $0.id.uuidString }] }
             let fids = Set(folders.map { $0.id })
             return ["id": s.id.uuidString, "name": s.name, "color": s.colorName,
@@ -437,7 +437,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
         t.space = space
-        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.autoresizingMask = [.width, .height] }
+        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height] }
         return t
     }
     func restore() -> Bool {
@@ -486,7 +486,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             for id in s["pins"] as? [String] ?? [] { build(id, sc, pinned: true, folder: nil) }
             for f in s["folders"] as? [[String: Any]] ?? [] {
                 let fo = Folder(id: (f["id"] as? String).flatMap { UUID(uuidString: $0) } ?? UUID(), name: f["name"] as? String ?? "Folder",
-                                expanded: f["expanded"] as? Bool ?? false, space: sc.id)
+                                expanded: f["expanded"] as? Bool ?? false, space: sc.id, icon: f["icon"] as? String)
                 folders.append(fo)
                 for id in f["tabs"] as? [String] ?? [] { build(id, sc, pinned: false, folder: fo) }
             }

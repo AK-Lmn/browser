@@ -483,6 +483,7 @@
  "toast.layout_auto": "Layout {key}: {title} ({slot})",
  "toast.mcp_copied": "MCP config copied",
  "toast.pin_reset": "Pin reset to its original page",
+ "toast.grouped": "Grouped in {name}",
  "toast.pinned": "Pinned",
  "toast.profile_exists": "Profile for {login} already exists",
  "toast.profile_switched": "Profile: {name}",
