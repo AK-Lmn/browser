@@ -2,11 +2,20 @@
 
 A lightweight browser for simple pages and AI agents, with an escape hatch to the system webview. Today it is a macOS app (`mac/`, Swift and WKWebView) plus a Bun reader and a stdio MCP server (`engine/`). The native engine described below is still planned.
 
+## Shipped today
+
+- Mac app: vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Agent Control (opt-in).
+- Bun reader: static fetch, strip and restyle on 127.0.0.1:7777, as the light preview.
+- MCP server: 28 tools, including page tools that drive the Mac app when Agent Control is on.
+- Interface languages: 100 catalogs (see `mac/i18n/README.md`).
+
+The details and limits are in Status below.
+
 ## Status
 
 Checked in the source and by running `bun test`:
 
-- **Mac app** (`mac/`): tabs, spaces, profiles, terminal pane, passkey fallback, Agent Control (opt-in) and about 100 interface languages (most machine-translated and unreviewed, see `mac/i18n/README.md`). Built from source with `mac/build.sh`. Not built or run in this review, because the build needs macOS.
+- **Mac app** (`mac/`): tabs, spaces, profiles, terminal pane, passkey fallback, Agent Control (opt-in) and about 100 interface languages (most machine-translated and unreviewed, see `mac/i18n/README.md`). Built from source with `mac/build.sh`. The build and the Swift self-tests need macOS (`mac/build.sh`, `mac/selftest.sh`).
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
@@ -17,7 +26,7 @@ Planned, not built: the multi-process native engine (Rust core, html5ever, Quick
 ## Requirements
 
 - macOS for the app. The build uses `swiftc` from the Xcode Command Line Tools, plus `codesign` and `PlistBuddy`, which ship with macOS.
-- Bun 1.3 or newer, installed at `~/.bun/bin/bun`. The app looks for it there, and the terminal needs Bun's pty support. Tested with Bun 1.4.4.
+- Bun 1.3 or newer. The Mac app starts the reader engine only from `~/.bun/bin/bun`. The terminal pane looks for `bun` on your `PATH` and in several other directories (`searchDirs` in `mac/Agent.swift`), and it needs Bun's pty support. Tested with Bun 1.4.4.
 - Git is optional. `build.sh` stamps the short commit SHA into the app version and writes `local` without it.
 
 ## Build
@@ -57,14 +66,14 @@ Page tools need Agent Control, which is off by default. Turn it on in **Tools > 
 
 ## Vision
 
-Goal, not built: one small static binary that can fetch a page, run its JavaScript, and dump it as HTML, Markdown, PNG or PDF. A tabbed UI comes after that. It is not a Chrome replacement.
+Goal, not built: one small static binary (the native engine) that can fetch a page, run its JavaScript, and dump it as HTML, Markdown, PNG or PDF. The Mac app already has tabs; a tabbed UI for the native engine comes after that. It is not a Chrome replacement.
 
 ## Why lightweight
 
-- JS engine: QuickJS-ng (MIT, about 1 MB, ES2023) instead of V8 (20-40 MB or more, heavy build, unstable embedding API).
+- JS engine: QuickJS-ng (MIT, about 1 MB, ES2023) instead of V8 (20-40 MB or more, heavy build, unstable embedding API). Sizes are from memory, unverified; see [RESEARCH.md](RESEARCH.md).
 - Rendering: reuse html5ever and a CSS parser, with a small own block/inline/flex layout. No from-scratch full engine.
 - Compatibility: an optional "full compat" mode hands the page to the OS webview (WKWebView, WebKitGTK).
-- Discipline borrowed from vercel-labs/fx: CI budgets for startup time and binary size, MCP server, single binary.
+- Discipline borrowed from vercel-labs/fx: planned CI budgets for startup time and binary size (see [ROADMAP.md](ROADMAP.md)), MCP server, single binary.
 
 ## Honest limits
 
@@ -83,11 +92,11 @@ Signing for passkeys: `build.sh` adds the restricted entitlement only when `SIGN
 
 `engine/mcp.ts` is a zero-dependency MCP server (stdio). Tools: `fetch_page` (`url`, optional `js`: `"auto"` default, `true`, `false`) and `search` (search.flisk.si, same `js`), `open_in_browser` (opens a tab in the Mac app via the `flisk-browser://` URL scheme), `browser_stats`, plus tools that drive the real app (WKWebView, so JS-rendered pages work, and far cheaper than screenshots). Every output is capped and says when it is truncated.
 
-**JS mode.** The Bun reader never runs page JavaScript (Bun can read your files and network, so it is not a place for untrusted code). With `js: "auto"` a page with under 800 chars of text is re-read by rendering it in the app's sandboxed WKWebView through Agent Control (isolated, non-persistent tab, closed afterwards, capped at about 8 s: `BROWSER_RENDER_TIMEOUT_MS`; at most 4 renders at once, the rest queue: `BROWSER_RENDER_MAX`) and the output says `(rendered with JavaScript in the browser app)`. `js: true` forces that and fails clearly if Agent Control is off; `js: false` never renders. If Agent Control is off the static result is kept and the warning says to call `enable_agent_control`, then retry with `js:true`. The reader server on 127.0.0.1:7777 stays static: the app already falls back to WebKit for JS pages.
+**JS mode.** The Bun reader never runs page JavaScript (Bun can read your files and network, so it is not a place for untrusted code). With `js: "auto"` a page with under 800 characters of text is re-read by rendering it in the app's sandboxed WKWebView through Agent Control (isolated, non-persistent tab, closed afterwards). The text count only includes text inside `p`, `li`, `h1` to `h4`, `td`, `pre`, `blockquote` and `a` elements, so text in `div` or `span` counts as 0. Opening the tab can take up to 20 s. After the page loads, the settle and network-idle waits share `BROWSER_RENDER_TIMEOUT_MS` (8 s default). At most 4 renders run at once, the rest queue: `BROWSER_RENDER_MAX` and the output says `(rendered with JavaScript in the browser app)`. `js: true` forces that and fails clearly if Agent Control is off; `js: false` never renders. If Agent Control is off the static result is kept and the warning says to call `enable_agent_control`, then retry with `js:true`. The reader server on 127.0.0.1:7777 stays static: the app already falls back to WebKit for JS pages.
 
 - Tabs: `list_tabs`, `open_tab {url | html, isolated?}` (a background tab for this agent: not in the sidebar, never takes focus; `isolated` defaults to true and gives it its own non-persistent cookie/localStorage store so parallel agents share nothing; `isolated:false` shares the logged-in profile; capped at 64, `BROWSER_AGENT_MAX_TABS`; idle tabs are reaped after 10 min, `BROWSER_AGENT_IDLE_SEC`), `close_tab`.
 - Read a page: `get_dom_outline`, `accessibility_snapshot` (both take `url`: new tab, or navigate `tab`), `query_selector`, `page_text`, `get_storage` (cookies, localStorage, sessionStorage), `get_console_and_network`, `eval` (JSON, capped), `screenshot` (PNG image, only when asked).
-- Act and check: `click`, `fill_form`, `key`, `wait_for`, `assert_text_or_state`, and `run_steps {tab, steps:[{do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...}]}` which runs them in one round trip, stops at the first failure and returns a compact trace.
+- Act and check: `click`, `click_pin {index, shift?, cmd?, key?}` (a real mouse click on pinned tile `index`, 0-based, with shift or cmd held, or Delete; a plain click opens the tab), `fill_form`, `key`, `wait_for`, `assert_text_or_state`, and `run_steps {tab, steps:[{do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...}]}` which runs them in one round trip, stops at the first failure and returns a compact trace.
 - The app itself: `app_state` (tabs, spaces, layout, popovers and sheets open), `list_controls`, `select_pins {from,to,delete}` (pinned grid shift-select), `press_control {label}` (accessibility label, returns what visibly changed), `menu {path}` (e.g. `Tools>Layout`; Quit is refused).
 
 All page tools take `tab` (an id from `list_tabs` / `open_tab`); with an id they never fall back to the current tab. Requests on the socket run in parallel across tabs and in order within one tab, and replies carry the request id. They need Agent Control: it is off by default, and an agent turns it on by calling `enable_agent_control`, which launches the app if needed and opens `flisk-browser://agent-control?enable=1`. That URL only asks: the app shows one sheet (Allow always / Allow this session / Don't allow) and nothing is enabled without the user's click (one sheet at a time; ignored for 30 s after Don't allow). Allow always is saved and the socket then starts at launch; **Tools > Agent Control** shows and revokes it. Every other tool answers with an error that says to call `enable_agent_control` when the socket is missing. It is off by default because a local process that can reach the socket (`~/Library/Application Support/browser/control.sock`, mode 0600) can read and click inside your logged-in pages. It never reaches private windows. `BROWSER_AGENT_CONTROL=1` turns it on for one run (tests) without saving. With it off the tools answer "Agent Control is off: open the browser app, Tools > Agent Control". Smoke test: `./mcp-test.sh` (add `BROWSER_AGENT_CONTROL=1` to the app's environment, or switch it on in the menu, to exercise the page tools).
@@ -109,7 +118,7 @@ Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` 
 
 ## Parallel engine (Bun preview + WebKit)
 
-Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same time, asks the local Bun reader (127.0.0.1:7777, no cookies) for a light preview. The preview shows first, then WebKit crossfades in. stats.jsonl rows have `bun_ms`, `webkit_ms`, `ms` (= WebKit), `shown`. The page URL is fetched twice; Ask URLs, localhost, URLs with token/code/key/reset, and hosts in the `readerSkipHosts` default are never sent to the reader. Cmd+E toggles parallel / WebKit only (next navigation). BENCH=1 keeps the single-engine loader.
+Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same time, asks the local Bun reader (127.0.0.1:7777, no cookies) for a light preview. The preview shows first, then WebKit crossfades in. stats.jsonl rows have `bun_ms`, `webkit_ms`, `ms` (= WebKit), `shown`. The page URL is fetched twice. Ask URLs, localhost and `.local` hosts, and URLs with a `token`, `code`, `key` or `reset` parameter or path are never sent to the reader. Hosts in the `readerSkipHosts` user default are skipped too; that default is empty unless set, and the app has no built-in list. The menu item is "Toggle Auto (Bun reader) / WebKit only" (Cmd+E). It switches parallel / WebKit only from the next navigation; stats.jsonl and the toast call the parallel mode "parallel". BENCH=1 keeps the single-engine loader.
 
 ## Debug hook
 
