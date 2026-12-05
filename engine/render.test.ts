@@ -29,7 +29,7 @@ afterAll(() => { web.stop(true); app.stop(true); rmSync(dir, { recursive: true, 
 beforeEach(() => { seen = []; open = 0; peak = 0; failEval = false; delay = 0 })
 
 async function fetchPage(args: any, env: Record<string, string> = {}, sockPath = sock): Promise<{ text: string; isError?: boolean }[]> {
-  const p = Bun.spawn([process.execPath, import.meta.dir + "/mcp.ts"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, BROWSER_CONTROL_SOCK: sockPath, ...env } })
+  const p = Bun.spawn([process.execPath, import.meta.dir + "/mcp.ts"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, BROWSER_CONTROL_SOCK: sockPath, BROWSER_ALLOW_PRIVATE_FETCH: "1", ...env } })
   const calls = Array.isArray(args) ? args : [args]
   calls.forEach((a, i) => p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "tools/call", params: { name: "fetch_page", arguments: a } }) + "\n"))
   p.stdin.flush()
