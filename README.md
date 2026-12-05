@@ -1,10 +1,63 @@
 # browser
 
-A lightweight browser for simple pages and for AI agents, with an escape hatch to the system webview. Status: design only. Nothing here is built or benchmarked yet.
+A lightweight browser for simple pages and AI agents, with an escape hatch to the system webview. Today it is a macOS app (`mac/`, Swift and WKWebView) plus a Bun reader and a stdio MCP server (`engine/`). The native engine described below is still planned.
+
+## Status
+
+Checked in the source and by running `bun test`:
+
+- **Mac app** (`mac/`): tabs, spaces, profiles, terminal pane, passkey fallback, Agent Control (opt-in) and about 100 interface languages (most machine-translated and unreviewed, see `mac/i18n/README.md`). Built from source with `mac/build.sh`. Not built or run in this review, because the build needs macOS.
+- **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
+- **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
+- **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
+- **Tests**: `bun test` runs 32 tests in 5 files and passes (Bun 1.4.4, Linux). The Swift self-tests need macOS (`mac/selftest.sh`).
+
+Planned, not built: the multi-process native engine (Rust core, html5ever, QuickJS-ng, own layout and PDF writer), the `browser fetch --dump html|md|png|pdf` CLI, the networking process, the OS sandbox and the CI size and startup budgets. See [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md). `src/` holds only a stub entry point (`src/index.ts`, which prints a version).
+
+## Requirements
+
+- macOS for the app. The build uses `swiftc` from the Xcode Command Line Tools, plus `codesign` and `PlistBuddy`, which ship with macOS.
+- Bun 1.3 or newer, installed at `~/.bun/bin/bun`. The app looks for it there, and the terminal needs Bun's pty support. Tested with Bun 1.4.4.
+- Git is optional. `build.sh` stamps the short commit SHA into the app version and writes `local` without it.
+
+## Build
+
+From a checkout of this repository:
+
+1. `cd mac`
+2. `sh build.sh`
+
+`build.sh` does this:
+
+- compiles every `mac/*.swift` file with `swiftc -O` into `mac/build/browser.app/Contents/MacOS/browser`, weak-linking the Translation framework;
+- runs `~/.bun/bin/bun i18n/check.ts` if Bun is installed there, to validate the language catalogs;
+- copies `mac/i18n/*.json` into the bundle's `Resources/i18n`;
+- writes `Info.plist` (version from `package.json`, build number from the git SHA, bundle id `si.flisk.browser`, URL schemes `flisk-browser`, `http` and `https`);
+- ad hoc code-signs the app with no entitlements. Signing with a Developer ID and the passkey entitlement is covered in [Passkeys and profiles](#passkeys-and-profiles-mac-app).
+
+The app finds `engine/` relative to its own executable path, so keep the build inside the checkout (`mac/build/` is what `build.sh` writes).
+
+## Quick start
+
+```sh
+git clone https://github.com/flisk-sh/browser
+cd browser
+bun test                     # engine tests (Bun only)
+cd mac && sh build.sh        # build the app (macOS)
+open build/browser.app
+```
+
+To give an AI agent the MCP tools, add the server to Claude Code with an absolute path (or run `claude` in this repo, which reads `.mcp.json`):
+
+```sh
+claude mcp add browser -- bun /absolute/path/to/browser/engine/mcp.ts
+```
+
+Page tools need Agent Control, which is off by default. Turn it on in **Tools > Agent Control**, or let the agent call `enable_agent_control`. Smoke test: `./mcp-test.sh`.
 
 ## Vision
 
-One small static binary that can fetch a page, run its JavaScript, and dump it as HTML, Markdown, PNG or PDF. A tabbed UI comes after that. It is not a Chrome replacement.
+Goal, not built: one small static binary that can fetch a page, run its JavaScript, and dump it as HTML, Markdown, PNG or PDF. A tabbed UI comes after that. It is not a Chrome replacement.
 
 ## Why lightweight
 
@@ -21,20 +74,10 @@ One small static binary that can fetch a page, run its JavaScript, and dump it a
 - The linux2wasm/unkernel sandbox is a stretch goal. unkernel is GPL-2.0, so keep it a separate add-on.
 
 ## Passkeys and profiles (mac app)
-Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits: ARCHITECTURE.md.
 
-## Docs
+Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-- [PLAYBOOK.md](PLAYBOOK.md) what fx teaches us about starting
-- [AGENTS.md](AGENTS.md) rules for agents
-- [ARCHITECTURE.md](ARCHITECTURE.md)
-- [ICE.md](ICE.md) prioritised features
-- [ROADMAP.md](ROADMAP.md)
-- [RESEARCH.md](RESEARCH.md) sources and what was not verified
-
-## Dev
-
-    bun test
+Signing for passkeys: `build.sh` adds the restricted entitlement only when `SIGN_ID` (a Developer ID Application identity), `PROFILE` (a `.provisionprofile` that carries the entitlement) and `TEAM_ID` are all set. Template: `mac/browser.entitlements`.
 
 ## MCP server
 
@@ -47,7 +90,7 @@ Passkeys on every site need an Apple entitlement this build does not have yet; u
 - Act and check: `click`, `fill_form`, `key`, `wait_for`, `assert_text_or_state`, and `run_steps {tab, steps:[{do:'click'|'fill'|'wait'|'assert'|'key'|'text'|'eval', ...}]}` which runs them in one round trip, stops at the first failure and returns a compact trace.
 - The app itself: `app_state` (tabs, spaces, layout, popovers and sheets open), `list_controls`, `select_pins {from,to,delete}` (pinned grid shift-select), `press_control {label}` (accessibility label, returns what visibly changed), `menu {path}` (e.g. `Tools>Layout`; Quit is refused).
 
-All page tools take `tab` (an id from `list_tabs` / `open_tab`); with an id they never fall back to the current tab. Requests on the socket run in parallel across tabs and in order within one tab, and replies carry the request id. They need Agent Control: it is off by default, and an agent turns it on by calling `enable_agent_control`, which launches the app if needed and opens `flisk-browser://agent-control?enable=1`. That URL only asks: the app shows one sheet (Allow always / Allow this session / Don't allow) and nothing is enabled without the user's click (one sheet at a time; ignored for 30 s after Don't allow). Allow always is saved and the socket then starts at launch; **Tools > Agent Control** shows and revokes it. Every other tool answers with an error that says to call `enable_agent_control` when the socket is missing. It is off by default because a local process that can reach the socket (`~/Library/Application Support/browser/control.sock`, mode 0600) can read and click inside your logged-in pages. It never reaches private windows. `BROWSER_AGENT_CONTROL=1` turns it on for one run (tests) without saving. With it off the tools answer "Agent Control is off: open the browser app, Tools > Agent Control". Smoke test: `./mcp-test.sh` (add `BROWSER_AGENT_CONTROL=1` to the app's environment, or switch it on in the menu, to exercise the page tools). Add to Claude Code: `claude mcp add browser -- bun /path/to/browser/engine/mcp.ts` (or run `claude` in this repo; `.mcp.json` is included).
+All page tools take `tab` (an id from `list_tabs` / `open_tab`); with an id they never fall back to the current tab. Requests on the socket run in parallel across tabs and in order within one tab, and replies carry the request id. They need Agent Control: it is off by default, and an agent turns it on by calling `enable_agent_control`, which launches the app if needed and opens `flisk-browser://agent-control?enable=1`. That URL only asks: the app shows one sheet (Allow always / Allow this session / Don't allow) and nothing is enabled without the user's click (one sheet at a time; ignored for 30 s after Don't allow). Allow always is saved and the socket then starts at launch; **Tools > Agent Control** shows and revokes it. Every other tool answers with an error that says to call `enable_agent_control` when the socket is missing. It is off by default because a local process that can reach the socket (`~/Library/Application Support/browser/control.sock`, mode 0600) can read and click inside your logged-in pages. It never reaches private windows. `BROWSER_AGENT_CONTROL=1` turns it on for one run (tests) without saving. With it off the tools answer "Agent Control is off: open the browser app, Tools > Agent Control". Smoke test: `./mcp-test.sh` (add `BROWSER_AGENT_CONTROL=1` to the app's environment, or switch it on in the menu, to exercise the page tools).
 
 ## Terminal pane (cmd+J)
 
@@ -64,10 +107,29 @@ Security notes:
 
 Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; copied from a local project that pins @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, not downloaded from a CDN). Re-vendor manually to update.
 
-
 ## Parallel engine (Bun preview + WebKit)
+
 Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same time, asks the local Bun reader (127.0.0.1:7777, no cookies) for a light preview. The preview shows first, then WebKit crossfades in. stats.jsonl rows have `bun_ms`, `webkit_ms`, `ms` (= WebKit), `shown`. The page URL is fetched twice; Ask URLs, localhost, URLs with token/code/key/reset, and hosts in the `readerSkipHosts` default are never sent to the reader. Cmd+E toggles parallel / WebKit only (next navigation). BENCH=1 keeps the single-engine loader.
 
 ## Debug hook
 
 `open --env BROWSER_DEMO=<state> mac/build/browser.app` opens a UI state at launch for screenshots: `palette`, `plus`, `tip`, `toast`, `terminal`, `layouts`, `sidechat`, `tools`, `pins`, `ports`, `connections`, `resources`, `updates`, `awake`, `device`, `simulator`, `language`, `welcome`. `BROWSER_LANG=<code>` forces an interface language; `BROWSER_FORCE_MOTION=1` ignores the macOS Reduce Motion setting so the greeting cycle can be screenshotted (with Reduce Motion on, the greeting is static by design). Popovers close when the app loses focus, so capture them within a few seconds of launch. Demo launches never write the saved layout or session. The terminal swaps the shell prompt for a plain one (zsh only; set `FLISK_TERM_FANCY_PROMPT=1` or `FLISK_TERM_RAW=1` to keep yours) because powerline glyphs need a patched font that is not shipped.
+
+## Docs
+
+- [PLAYBOOK.md](PLAYBOOK.md) what fx teaches us about starting
+- [AGENTS.md](AGENTS.md) rules for agents
+- [ARCHITECTURE.md](ARCHITECTURE.md)
+- [ICE.md](ICE.md) prioritised features
+- [ROADMAP.md](ROADMAP.md)
+- [UI.md](UI.md) UI direction
+- [BENCH.md](BENCH.md) load-time benchmark
+- [RESEARCH.md](RESEARCH.md) sources and what was not verified
+- [CONTRIBUTING.md](CONTRIBUTING.md) how to change the code
+- [SECURITY.md](SECURITY.md) how to report a vulnerability, and the security model
+
+## Dev
+
+    bun test
+
+Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
