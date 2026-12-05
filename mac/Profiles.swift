@@ -151,7 +151,7 @@ extension App {
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         c.userContentController.addUserScript(MobileShim.script())
-        passkeys.install(in: c.userContentController)
+        passkeys.install(in: c.userContentController, provider: !isPrivate)   // a private window keeps no passkeys
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
