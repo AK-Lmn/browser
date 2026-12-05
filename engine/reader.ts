@@ -50,30 +50,36 @@ export function decodeHtml(buf: ArrayBuffer, contentType: string): string {
   try { return new TextDecoder(cs ?? "utf-8").decode(buf) } catch { return new TextDecoder("utf-8").decode(buf) }   // unknown label: read as UTF-8
 }
 
+/** Redirect hops followed before giving up. Shared by the engine and the MCP path. */
+export const MAX_REDIRECTS = 5
+/** The redirect chain did not end within MAX_REDIRECTS hops. */
+export class TooManyRedirects extends Error {
+  constructor() { super("too many redirects (max " + MAX_REDIRECTS + ")"); this.name = "TooManyRedirects" }
+}
+
 export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?: boolean; resolve?: Resolver }): Promise<Read> {
   const init = { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, signal: AbortSignal.timeout(15000) }
+  // Redirects are followed by hand (never fetch's own "follow", which has no cap of its own), one hop at a time.
+  // Guarded (MCP) path: check the host before each request and connect to the checked address. Engine path: no host check, as before.
   let up: Response
-  let lastUrl = base
-  if (!opts.guard) up = await fetch(base, { ...init, redirect: "follow" })
-  else {   // MCP path: check the host before the request and on every redirect hop (max 5)
-    let u = base
-    for (let hop = 0; ; hop++) {
-      let ip: string | undefined
+  let u = base
+  for (let hop = 0; ; hop++) {
+    let ip: string | undefined
+    if (opts.guard) {
       try { ip = await guardUrl(u, opts.resolve) } catch (e) { throw hop ? new Error("redirect blocked: " + (e as Error).message) : e }
-      const p = pinned(u, ip)   // connect to the address that was just checked (no second DNS lookup)
-      up = await fetch(p.url, { ...init, headers: { ...init.headers, ...p.headers }, tls: p.tls, redirect: "manual" } as RequestInit)
-      const loc = up.status >= 300 && up.status < 400 ? up.headers.get("location") : null
-      if (!loc) break
-      if (hop >= 5) throw new Error("too many redirects (max 5)")
-      await up.body?.cancel().catch(() => {})
-      u = new URL(loc, u)
-      lastUrl = u
-      if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
     }
+    const p = pinned(u, ip)   // connect to the address that was just checked (no second DNS lookup)
+    up = await fetch(p.url, { ...init, headers: { ...init.headers, ...p.headers }, tls: p.tls, redirect: "manual" } as RequestInit)
+    const loc = up.status >= 300 && up.status < 400 ? up.headers.get("location") : null
+    if (!loc) break
+    if (hop >= MAX_REDIRECTS) throw new TooManyRedirects()
+    await up.body?.cancel().catch(() => {})
+    u = new URL(loc, u)
+    if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
   }
   const ct = up.headers.get("content-type") ?? ""
   if (!ct.includes("html")) throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
-  const finalUrl = opts.guard ? lastUrl : new URL(up.url || base.href)
+  const finalUrl = u
   const { bytes, truncated } = await capped(up.body)
   const html = decodeHtml(await bytes.arrayBuffer(), ct)
   return { ...(await strip(html, finalUrl, opts)), finalUrl, status: up.status, truncated }

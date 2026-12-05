@@ -74,3 +74,32 @@ test("a page body over the 5 MB cap fails with a clear error instead of a silent
     expect(t).not.toContain("AAAAAAAAAA");
   } finally { p.kill(); origin.stop(true); }
 });
+
+test("a redirect loop fails with a plain message, not the runtime's TooManyRedirects text", async () => {
+  // The engine follows redirects itself (max 5 hops) so a loop ends in one readable error page, not Bun's "pass verbose: true" text.
+  const origin = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: req => new URL(req.url).pathname === "/loop" ? new Response(null, { status: 302, headers: { location: "/loop" } }) : new Response("nope", { status: 404 }) });
+  const p = await up();
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/?url=${encodeURIComponent(`http://127.0.0.1:${origin.port}/loop`)}`);
+    const t = await r.text();
+    expect(r.status).toBe(508);
+    expect(r.headers.get("x-engine-fallback")).toBe("error");
+    expect(t).toContain("This page redirected too many times, so it was not read");
+    expect(t).not.toContain("verbose");
+    expect(t).not.toContain("TooManyRedirects");
+  } finally { p.kill(); origin.stop(true); }
+});
+test("a chain of 3 redirects still reads the final page", async () => {
+  const origin = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: req => {
+    const p = new URL(req.url).pathname;
+    const hop = /^\/hop(\d)$/.exec(p);
+    if (hop) return new Response(null, { status: 302, headers: { location: hop[1] === "3" ? "/final" : `/hop${+hop[1] + 1}` } });
+    return new Response("<p>" + "word ".repeat(200) + "</p>", { headers: { "content-type": "text/html" } });
+  } });
+  const p = await up();
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/?url=${encodeURIComponent(`http://127.0.0.1:${origin.port}/hop1`)}`);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("word word");
+  } finally { p.kill(); origin.stop(true); }
+});

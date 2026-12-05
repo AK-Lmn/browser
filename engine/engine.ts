@@ -1,6 +1,6 @@
 // "Bun engine": fetch + strip + restyle. No JS, no CSS from the page. Runs on JavaScriptCore via Bun.
 // Not a real browser engine (no layout/paint); a reader-style renderer. Tells the browser to fall back to WebKit when a page needs JS.
-import { MAX_BODY, readPage, STYLE } from "./reader"
+import { MAX_BODY, readPage, STYLE, TooManyRedirects } from "./reader"
 const port = Number(process.env.PORT ?? 7777)
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 // The reader output is inert markup: no script, no framing, no outside connections except images.
@@ -33,7 +33,10 @@ Bun.serve({
       const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-engine-ms": (performance.now() - t0).toFixed(0), "x-text-len": String(r.textLen), "x-scripts": String(r.scripts) }
       if (r.textLen < 800) headers["x-engine-fallback"] = "js-needed"
       return R(r.html, { headers })
-    } catch (e) { console.error("read failed:", base.href, String(e)); return fail(String(e).replace(/^.*?: /, ""), 502) }
+    } catch (e) {
+      if (e instanceof TooManyRedirects) return fail("This page redirected too many times, so it was not read. Open it in the browser instead.", 508)
+      console.error("read failed:", base.href, String(e)); return fail(String(e).replace(/^.*?: /, ""), 502)
+    }
   },
 })
 console.log("bun engine on http://127.0.0.1:" + port)
