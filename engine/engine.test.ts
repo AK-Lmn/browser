@@ -14,7 +14,9 @@ test("engine refuses foreign Host, Origin and cross-site requests but serves the
   const root = await fetch(`http://127.0.0.1:${port}/`);                             // a first visit to the root explains itself
   expect(root.status).toBe(400);
   expect(await root.text()).toContain("This is the browser reader");
-  expect((await fetch(u, { headers: { host: "evil.example" } })).status).toBe(403);
+  const refused = await fetch(u, { headers: { host: "evil.example" } });
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).toContain("only answers the browser app");
   expect((await fetch(u, { headers: { origin: "https://evil.example" } })).status).toBe(403);
   expect((await fetch(u, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
   expect((await fetch(u, { headers: { "sec-fetch-site": "none" } })).status).toBe(400);

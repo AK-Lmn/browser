@@ -17,7 +17,7 @@ Bun.serve({
   port,
   hostname: "127.0.0.1",
   async fetch(req) {
-    if (foreign(req)) return R("forbidden", { status: 403 })
+    if (foreign(req)) return R("Refused: this reader only answers the browser app on this computer. Requests from another site or host are not served.", { status: 403 })
     const t0 = performance.now()
     const target = new URL(req.url).searchParams.get("url")
     if (!target) return R("This is the browser reader. Ask it for a page with ?url=, for example /?url=https://example.com", { status: 400 })
