@@ -6,8 +6,8 @@ Ordered by ICE (see ICE.md), grouped into phases. Honest scope: v0.1 is an agent
 
 - Mac app: vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Agent Control (opt-in).
 - Bun reader: static fetch, strip and restyle on 127.0.0.1:7777.
-- MCP server: 28 tools, including page tools that drive the Mac app when Agent Control is on.
-- 32 engine tests (`bun test`).
+- MCP server: the tools `tools/list` returns, including page tools that drive the Mac app when Agent Control is on.
+- Engine tests: run `bun test`.
 
 ## v0.1 (weeks): headless agent browser
 

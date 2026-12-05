@@ -1,6 +1,6 @@
 // "Bun engine": fetch + strip + restyle. No JS, no CSS from the page. Runs on JavaScriptCore via Bun.
 // Not a real browser engine (no layout/paint); a reader-style renderer. Tells the browser to fall back to WebKit when a page needs JS.
-import { readPage, STYLE } from "./reader"
+import { MAX_BODY, readPage, STYLE } from "./reader"
 const port = Number(process.env.PORT ?? 7777)
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 // The reader output is inert markup: no script, no framing, no outside connections except images.
@@ -29,6 +29,7 @@ Bun.serve({
     const fail = (msg: string, status: number) => page(msg, status, base.href)
     try {
       const r = await readPage(base, { rewriteLinks: true })
+      if (r.truncated) return fail(`The page is larger than ${MAX_BODY / 1048576} MB, so it was not read. Open it in the browser instead.`, 413)
       const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-engine-ms": (performance.now() - t0).toFixed(0), "x-text-len": String(r.textLen), "x-scripts": String(r.scripts) }
       if (r.textLen < 800) headers["x-engine-fallback"] = "js-needed"
       return R(r.html, { headers })

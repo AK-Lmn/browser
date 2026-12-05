@@ -61,3 +61,16 @@ test("error page escapes quotes in the URL and every response carries CSP and no
   expect(t).toContain("&quot;onmouseover=");
   p.kill();
 });
+test("a page body over the 5 MB cap fails with a clear error instead of a silently cut page", async () => {
+  // A local origin serving a 6 MB HTML body; the engine must refuse it, not serve a truncated page.
+  const origin = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><p>" + "A".repeat(6 * 1024 * 1024) + "</p>", { headers: { "content-type": "text/html" } }) });
+  const p = await up();
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/?url=${encodeURIComponent(`http://127.0.0.1:${origin.port}/huge`)}`);
+    const t = await r.text();
+    expect(r.status).toBe(413);
+    expect(r.headers.get("x-engine-fallback")).toBe("error");
+    expect(t).toContain("larger than 5 MB");
+    expect(t).not.toContain("AAAAAAAAAA");
+  } finally { p.kill(); origin.stop(true); }
+});
