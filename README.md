@@ -105,7 +105,7 @@ Security notes:
 - Child env drops `TERM_TOKEN`, `BENCH`, `BROWSER_DEMO`. `term.ts` never logs keystrokes or output. The shell runs as you with your normal permissions: that is the point of a terminal.
 - Tests: `bun test engine/term.test.ts` (shell runs, env scrubbed, exits on stdin EOF).
 
-Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; pinned at @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, checked in and verified by SHA256SUMS, never loaded from a CDN). Re-vendor manually to update.
+Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; pinned at @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, checked in and verified by SHA256SUMS, never loaded from a CDN). One local patch: in `xterm.js` the escape-sequence `PAYLOAD_LIMIT` is `2e5` instead of the upstream `1e7`, which caps the size of a single control-string payload the terminal pane will buffer; `xterm.css` and `addon-fit.js` are byte-identical to upstream. `xterm.css` also carries code derived from VS Code (MIT, Copyright (c) Microsoft Corporation). Re-vendor manually to update, and re-apply the patch.
 
 ## Parallel engine (Bun preview + WebKit)
 
