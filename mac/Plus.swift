@@ -60,9 +60,14 @@ final class BlockedCounter {
         roll()
     }
     private func roll() { let k = BlockedCounter.key(); if day != k { day = k; n = 0 } }
+    /// The count is written off the main thread. App.sessionWriteQueue is serial and applicationWillTerminate drains it,
+    /// so the last write is never lost at quit.
     func bump(by k: Int) {
         roll(); n += k
-        if let d = try? JSONSerialization.data(withJSONObject: ["day": day, "n": n]) { try? d.write(to: file, options: .atomic) }
+        let row: [String: Any] = ["day": day, "n": n], url = file
+        App.sessionWriteQueue.async {
+            if let d = try? JSONSerialization.data(withJSONObject: row) { try? d.write(to: url, options: .atomic) }
+        }
     }
     var today: Int { roll(); return n }
 }

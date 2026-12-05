@@ -86,8 +86,9 @@ extension App {
             term.typeWhenReady(line)
             DispatchQueue.main.async { [weak self] in if let t = self?.term, t.proc == nil { t.launch() } }
         } else {
+            // A shell is already running: the line goes straight to it (no fixed delay).
             let b64 = Data(line.utf8).base64EncodedString()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.term.send(["t": "in", "d": b64]) }
+            term.send(["t": "in", "d": b64])
         }
     }
     @objc func menuAgentSettings(_ s: Any?) { showAgentSettings() }
