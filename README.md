@@ -1,6 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![browser: a lightweight browser for simple pages and AI agents, with a Bun reader and an MCP server](docs/images/banner.png)](https://github.com/flisk-sh/browser)
+[![browser: read the web, not its scripts. The Bun reader's view of a page next to the MCP guard refusing private addresses](docs/images/banner.png)](https://github.com/flisk-sh/browser)
 
 # browser
 
@@ -142,6 +142,10 @@ The app finds `engine/` relative to its own executable path, so keep the build i
 >
 > **Star us** to follow the work as it lands ⭐️
 
+[![Star browser on GitHub](docs/images/star.png)](https://github.com/flisk-sh/browser/stargazers)
+
+<sub>The reader and terminal panels in the images above and below are real captures of this repo's engine reading a local test page on 127.0.0.1:7801. The headline text, cursor badges and the Fork and Star buttons are illustration, not live GitHub buttons.</sub>
+
 <details>
   <summary><kbd>Star History</kbd></summary>
   <picture>
@@ -260,9 +264,9 @@ Pages are fetched as text, and the agent only reaches what you let it reach.
 
 ### `Step 1` Read a page without its scripts
 
-Start the reader and give it a URL. It drops scripts, styles, navigation and forms, and keeps headings, paragraphs, lists and links. Here it reads a plain local test page, served on 127.0.0.1:7801, through `bun engine/engine.ts`. The screenshot is the reader's own output opened in a browser.
+Start the reader and give it a URL. It drops scripts, styles, navigation and forms, and keeps headings, paragraphs, lists and links. Here it reads a plain local test page, served on 127.0.0.1:7801, through `bun engine/engine.ts`. The image shows the reader's own output for that page, captured from a running reader and cropped into the card.
 
-![The Bun reader's output for a local test page: a heading, paragraphs, a list and a link, with no navigation or scripts](docs/images/app-reader.png)
+![feature-1: The Bun reader's output for a local test page, with headings, paragraphs, a list, a numbered list and a link, and none of the page's navigation, footer or scripts](docs/images/feature-1.png)
 
 <div align="right">
 
@@ -272,9 +276,9 @@ Start the reader and give it a URL. It drops scripts, styles, navigation and for
 
 ### `Step 2` Give an agent the MCP tools
 
-Add `engine/mcp.ts` as an MCP server. `fetch_page` returns the page as Markdown, capped in size. The test page is on 127.0.0.1, so this run sets `BROWSER_ALLOW_PRIVATE_FETCH=1`, as the first line of the capture shows. Without it you get the refusal in Step 3. A public page needs no flag. Output for the same page as Step 1:
+Add `engine/mcp.ts` as an MCP server. `fetch_page` returns the page as Markdown, capped in size. The server lists its 28 tools, then `fetch_page` returns the page. The test page is on 127.0.0.1, so this run sets `BROWSER_ALLOW_PRIVATE_FETCH=1`, as the first line of the capture shows. Without it you get the refusal in Step 3. A public page needs no flag. Output for the same page as Step 1:
 
-![Terminal output: with the private-fetch flag set, fetch_page returns the local page as Markdown headings, paragraphs and a list](docs/images/mcp-fetch.png)
+![feature-2: Terminal output: the MCP server lists 28 tools and, with the private-fetch flag set fetch_page returns the local page as Markdown](docs/images/feature-2.png)
 
 For pages that need JavaScript, `js: "auto"` re-reads thin pages in the app's sandboxed WKWebView. See Usage for the details.
 
@@ -288,7 +292,7 @@ For pages that need JavaScript, `js: "auto"` re-reads thin pages in the app's sa
 
 `fetch_page` and `search` refuse addresses an agent should not reach, and the reader refuses requests that did not come from the app.
 
-![Terminal output: without the flag, fetch_page refuses the loopback address, and the reader answers 403 to a request with a foreign Origin](docs/images/mcp-guard.png)
+![feature-3: Terminal output: without the flag, fetch_page refuses the loopback and cloud metadata addresses, and the reader answers 403 to a request with a foreign Origin or Host](docs/images/feature-3.png)
 
 <div align="right">
 
