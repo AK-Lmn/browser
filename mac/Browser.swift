@@ -449,7 +449,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         saveWork = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
     }
     func isAsk(_ s: String) -> Bool { if let c = URLComponents(string: s), c.host == "chat.flisk.si", c.queryItems?.contains(where: { $0.name == "q" }) == true { return true }; return false }
-    func saveNow() {
+    /// Session file writes run here, one at a time and in order. The snapshot is built on the main thread; the atomic write is not.
+    static let sessionWriteQueue = DispatchQueue(label: "browser.session.write", qos: .utility)
+    /// wait: true blocks until the file is written (used at quit, where a late async write would be lost).
+    func saveNow(wait: Bool = false) {
         if benchActive || spaces.isEmpty || isPrivate { return }
         let saved = tabs.filter { tabURL($0).hasPrefix("http") && !isAsk(tabURL($0)) }
         let ids = Set(saved.map { $0.id })
@@ -468,7 +471,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
                     "today": mine.filter { !$0.pinned && ($0.folder == nil || !fids.contains($0.folder!)) }.map { $0.id.uuidString }]
         }
         let obj: [String: Any] = ["version": 2, "currentSpace": curSpace.id.uuidString, "spaces": sp, "tabs": tabRows]
-        if let d = try? JSONSerialization.data(withJSONObject: obj) { try? d.write(to: sessionURL, options: .atomic) }
+        guard let d = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        let url = sessionURL   // read on the main thread: it depends on the current profile
+        let write = { () -> Void in do { try d.write(to: url, options: .atomic) } catch {} }
+        if wait { App.sessionWriteQueue.sync(execute: write) } else { App.sessionWriteQueue.async(execute: write) }
     }
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
@@ -1284,9 +1290,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: local-only stats (~/Library/Application Support/browser/stats.jsonl)
+    /// The folder is created on the first access only; later calls just build the same URL.
+    private static var statsDirMade = false
     var statsURL: URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        if !App.statsDirMade { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); App.statsDirMade = true }
         return d.appendingPathComponent("stats.jsonl")
     }
     func record(_ t: Tab, ms: Int, error: String?) {
@@ -1381,7 +1389,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         NSApp.terminate(nil)
     }
 
-    func applicationWillTerminate(_ n: Notification) { saveNow(); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
+    func applicationWillTerminate(_ n: Notification) { saveNow(wait: true); keepAwake.stop(notify: false); engine?.terminate(); term.terminate() }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 }
 
