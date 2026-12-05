@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<!-- Restricted: Apple grants it on request (macOS browser passkeys form). It only launches when a provisioning profile that carries it
+     is embedded, so build.sh adds it only when PROFILE and TEAM_ID are set. See ARCHITECTURE.md, "Passkeys". -->
+<key>com.apple.developer.web-browser.public-key-credential</key><true/>
+</dict></plist>

@@ -1,0 +1,485 @@
+[
+ {
+  "code": "ar",
+  "name": "Arabic",
+  "native": "العربية",
+  "greeting": "مرحبا",
+  "rtl": true
+ },
+ {
+  "code": "arz",
+  "name": "Egyptian Arabic",
+  "native": "مصرى",
+  "greeting": "أهلاً",
+  "rtl": true
+ },
+ {
+  "code": "ary",
+  "name": "Moroccan Arabic",
+  "native": "الدارجة",
+  "greeting": "السلام",
+  "rtl": true
+ },
+ {
+  "code": "apc",
+  "name": "Levantine Arabic",
+  "native": "شامي",
+  "greeting": "مرحبا",
+  "rtl": true
+ },
+ {
+  "code": "acm",
+  "name": "Iraqi Arabic",
+  "native": "عراقي",
+  "greeting": "هلو",
+  "rtl": true
+ },
+ {
+  "code": "afb",
+  "name": "Gulf Arabic",
+  "native": "خليجي",
+  "greeting": "هلا",
+  "rtl": true
+ },
+ {
+  "code": "aeb",
+  "name": "Tunisian Arabic",
+  "native": "تونسي",
+  "greeting": "عسلامة",
+  "rtl": true
+ },
+ {
+  "code": "apd",
+  "name": "Sudanese Arabic",
+  "native": "سوداني",
+  "greeting": "السلام عليكم",
+  "rtl": true
+ },
+ {
+  "code": "he",
+  "name": "Hebrew",
+  "native": "עברית",
+  "greeting": "שלום",
+  "rtl": true
+ },
+ {
+  "code": "fa",
+  "name": "Persian",
+  "native": "فارسی",
+  "greeting": "سلام",
+  "rtl": true
+ },
+ {
+  "code": "prs",
+  "name": "Dari",
+  "native": "دری",
+  "greeting": "سلام",
+  "rtl": true
+ },
+ {
+  "code": "ps",
+  "name": "Pashto",
+  "native": "پښتو",
+  "greeting": "سلام",
+  "rtl": true
+ },
+ {
+  "code": "ku",
+  "name": "Kurdish (Kurmanji)",
+  "native": "Kurdî",
+  "greeting": "Silav",
+  "rtl": false
+ },
+ {
+  "code": "ckb",
+  "name": "Kurdish (Sorani)",
+  "native": "کوردیی ناوەندی",
+  "greeting": "سڵاو",
+  "rtl": true
+ },
+ {
+  "code": "syr",
+  "name": "Syriac",
+  "native": "ܣܘܪܝܝܐ",
+  "greeting": "ܫܠܡܐ",
+  "rtl": true
+ },
+ {
+  "code": "tr",
+  "name": "Turkish",
+  "native": "Türkçe",
+  "greeting": "Merhaba",
+  "rtl": false
+ },
+ {
+  "code": "am",
+  "name": "Amharic",
+  "native": "አማርኛ",
+  "greeting": "ሰላም",
+  "rtl": false
+ },
+ {
+  "code": "ti",
+  "name": "Tigrinya",
+  "native": "ትግርኛ",
+  "greeting": "ሰላም",
+  "rtl": false
+ },
+ {
+  "code": "om",
+  "name": "Oromo",
+  "native": "Afaan Oromoo",
+  "greeting": "Akkam",
+  "rtl": false
+ },
+ {
+  "code": "so",
+  "name": "Somali",
+  "native": "Soomaali",
+  "greeting": "Salaan",
+  "rtl": false
+ },
+ {
+  "code": "sw",
+  "name": "Swahili",
+  "native": "Kiswahili",
+  "greeting": "Habari",
+  "rtl": false
+ },
+ {
+  "code": "zu",
+  "name": "Zulu",
+  "native": "isiZulu",
+  "greeting": "Sawubona",
+  "rtl": false
+ },
+ {
+  "code": "xh",
+  "name": "Xhosa",
+  "native": "isiXhosa",
+  "greeting": "Molo",
+  "rtl": false
+ },
+ {
+  "code": "af",
+  "name": "Afrikaans",
+  "native": "Afrikaans",
+  "greeting": "Hallo",
+  "rtl": false
+ },
+ {
+  "code": "sn",
+  "name": "Shona",
+  "native": "chiShona",
+  "greeting": "Mhoro",
+  "rtl": false
+ },
+ {
+  "code": "st",
+  "name": "Sesotho",
+  "native": "Sesotho",
+  "greeting": "Dumela",
+  "rtl": false
+ },
+ {
+  "code": "tn",
+  "name": "Tswana",
+  "native": "Setswana",
+  "greeting": "Dumela",
+  "rtl": false
+ },
+ {
+  "code": "nso",
+  "name": "Northern Sotho",
+  "native": "Sesotho sa Leboa",
+  "greeting": "Dumela",
+  "rtl": false
+ },
+ {
+  "code": "ts",
+  "name": "Tsonga",
+  "native": "Xitsonga",
+  "greeting": "Avuxeni",
+  "rtl": false
+ },
+ {
+  "code": "ve",
+  "name": "Venda",
+  "native": "Tshivenda",
+  "greeting": "Ndaa",
+  "rtl": false
+ },
+ {
+  "code": "ss",
+  "name": "Swati",
+  "native": "siSwati",
+  "greeting": "Sawubona",
+  "rtl": false
+ },
+ {
+  "code": "nr",
+  "name": "South Ndebele",
+  "native": "isiNdebele",
+  "greeting": "Lotjhani",
+  "rtl": false
+ },
+ {
+  "code": "yo",
+  "name": "Yoruba",
+  "native": "Yorùbá",
+  "greeting": "Ẹ n lẹ",
+  "rtl": false
+ },
+ {
+  "code": "ig",
+  "name": "Igbo",
+  "native": "Igbo",
+  "greeting": "Ndewo",
+  "rtl": false
+ },
+ {
+  "code": "ha",
+  "name": "Hausa",
+  "native": "Hausa",
+  "greeting": "Sannu",
+  "rtl": false
+ },
+ {
+  "code": "ff",
+  "name": "Fulah",
+  "native": "Pulaar",
+  "greeting": "Jam tan",
+  "rtl": false
+ },
+ {
+  "code": "wo",
+  "name": "Wolof",
+  "native": "Wolof",
+  "greeting": "Nanga def",
+  "rtl": false
+ },
+ {
+  "code": "tw",
+  "name": "Twi",
+  "native": "Twi",
+  "greeting": "Maakye",
+  "rtl": false
+ },
+ {
+  "code": "ln",
+  "name": "Lingala",
+  "native": "Lingála",
+  "greeting": "Mbote",
+  "rtl": false
+ },
+ {
+  "code": "kg",
+  "name": "Kongo",
+  "native": "Kikongo",
+  "greeting": "Mbote",
+  "rtl": false
+ },
+ {
+  "code": "rw",
+  "name": "Kinyarwanda",
+  "native": "Ikinyarwanda",
+  "greeting": "Muraho",
+  "rtl": false
+ },
+ {
+  "code": "rn",
+  "name": "Kirundi",
+  "native": "Ikirundi",
+  "greeting": "Amahoro",
+  "rtl": false
+ },
+ {
+  "code": "lg",
+  "name": "Luganda",
+  "native": "Luganda",
+  "greeting": "Oli otya",
+  "rtl": false
+ },
+ {
+  "code": "ny",
+  "name": "Chichewa",
+  "native": "Chichewa",
+  "greeting": "Moni",
+  "rtl": false
+ },
+ {
+  "code": "mg",
+  "name": "Malagasy",
+  "native": "Malagasy",
+  "greeting": "Salama",
+  "rtl": false
+ },
+ {
+  "code": "bm",
+  "name": "Bambara",
+  "native": "Bamanankan",
+  "greeting": "I ni ce",
+  "rtl": false
+ },
+ {
+  "code": "sg",
+  "name": "Sango",
+  "native": "Sängö",
+  "greeting": "Balaô",
+  "rtl": false
+ },
+ {
+  "code": "bem",
+  "name": "Bemba",
+  "native": "Ichibemba",
+  "greeting": "Muli shani",
+  "rtl": false
+ },
+ {
+  "code": "ki",
+  "name": "Kikuyu",
+  "native": "Gĩkũyũ",
+  "greeting": "Wĩmwega",
+  "rtl": false
+ },
+ {
+  "code": "luo",
+  "name": "Luo",
+  "native": "Dholuo",
+  "greeting": "Ber",
+  "rtl": false
+ },
+ {
+  "code": "kab",
+  "name": "Kabyle",
+  "native": "Taqbaylit",
+  "greeting": "Azul",
+  "rtl": false
+ },
+ {
+  "code": "zgh",
+  "name": "Standard Moroccan Tamazight",
+  "native": "ⵜⴰⵎⴰⵣⵉⵖⵜ",
+  "greeting": "ⴰⵣⵓⵍ",
+  "rtl": false
+ },
+ {
+  "code": "shi",
+  "name": "Tachelhit",
+  "native": "ⵜⴰⵛⵍⵃⵉⵜ",
+  "greeting": "ⴰⵣⵓⵍ",
+  "rtl": false
+ },
+ {
+  "code": "crs",
+  "name": "Seychellois Creole",
+  "native": "Kreol Seselwa",
+  "greeting": "Bonzour",
+  "rtl": false
+ },
+ {
+  "code": "mfe",
+  "name": "Mauritian Creole",
+  "native": "Kreol Morisien",
+  "greeting": "Bonzour",
+  "rtl": false
+ },
+ {
+  "code": "kri",
+  "name": "Krio",
+  "native": "Krio",
+  "greeting": "Kushe",
+  "rtl": false
+ },
+ {
+  "code": "ktu",
+  "name": "Kituba",
+  "native": "Kituba",
+  "greeting": "Mbote",
+  "rtl": false
+ },
+ {
+  "code": "tum",
+  "name": "Tumbuka",
+  "native": "Chitumbuka",
+  "greeting": "Mwawonani",
+  "rtl": false
+ },
+ {
+  "code": "lua",
+  "name": "Luba-Lulua",
+  "native": "Tshiluba",
+  "greeting": "Moyo",
+  "rtl": false
+ },
+ {
+  "code": "ee",
+  "name": "Ewe",
+  "native": "Eʋegbe",
+  "greeting": "Woezɔ",
+  "rtl": false
+ },
+ {
+  "code": "ak",
+  "name": "Akan",
+  "native": "Akan",
+  "greeting": "Maakye",
+  "rtl": false
+ },
+ {
+  "code": "nd",
+  "name": "North Ndebele",
+  "native": "isiNdebele",
+  "greeting": "Sawubona",
+  "rtl": false
+ },
+ {
+  "code": "tzm",
+  "name": "Central Atlas Tamazight",
+  "native": "ⵜⴰⵎⴰⵣⵉⵖⵜ",
+  "greeting": "ⴰⵣⵓⵍ",
+  "rtl": false
+ },
+ {
+  "code": "rif",
+  "name": "Tarifit",
+  "native": "Tarifit",
+  "greeting": "Azul",
+  "rtl": false
+ },
+ {
+  "code": "ayl",
+  "name": "Libyan Arabic",
+  "native": "ليبي",
+  "greeting": "أهلا",
+  "rtl": true
+ },
+ {
+  "code": "arq",
+  "name": "Algerian Arabic",
+  "native": "جزائري",
+  "greeting": "السلام",
+  "rtl": true
+ },
+ {
+  "code": "ajp",
+  "name": "South Levantine Arabic",
+  "native": "شامي جنوبي",
+  "greeting": "مرحبا",
+  "rtl": true
+ },
+ {
+  "code": "ars",
+  "name": "Najdi Arabic",
+  "native": "نجدي",
+  "greeting": "هلا",
+  "rtl": true
+ },
+ {
+  "code": "dyu",
+  "name": "Dyula",
+  "native": "Julakan",
+  "greeting": "I ni ce",
+  "rtl": false
+ }
+]
