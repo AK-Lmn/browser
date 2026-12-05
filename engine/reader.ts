@@ -42,13 +42,21 @@ async function strip(body: ReadableStream | string | null, finalUrl: URL, opts: 
   return { html, textLen, scripts }
 }
 
+// Decode the bytes with the page's charset: the Content-Type header first, then a <meta charset> in the first 2 KB, else UTF-8.
+export function decodeHtml(buf: ArrayBuffer, contentType: string): string {
+  let cs = /charset=["']?\s*([\w-]+)/i.exec(contentType)?.[1]
+  if (!cs) cs = /<meta[^>]+charset=["']?\s*([\w-]+)/i.exec(new TextDecoder("latin1").decode(buf.slice(0, 2048)))?.[1]
+  try { return new TextDecoder(cs ?? "utf-8").decode(buf) } catch { return new TextDecoder("utf-8").decode(buf) }   // unknown label: read as UTF-8
+}
+
 export async function readPage(base: URL, opts: { rewriteLinks: boolean }): Promise<Read> {
   const up = await fetch(base, { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(15000) })
   const ct = up.headers.get("content-type") ?? ""
   if (!ct.includes("html")) throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
   const finalUrl = new URL(up.url)
   const { bytes, truncated } = await capped(up.body)
-  return { ...(await strip(bytes.stream(), finalUrl, opts)), finalUrl, status: up.status, truncated }
+  const html = decodeHtml(await bytes.arrayBuffer(), ct)
+  return { ...(await strip(html, finalUrl, opts)), finalUrl, status: up.status, truncated }
 }
 
 // JS mode. Page JavaScript never runs in this process: the page is rendered by the browser app's WKWebView through Agent
