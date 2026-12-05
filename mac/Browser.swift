@@ -1290,9 +1290,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: local-only stats (~/Library/Application Support/browser/stats.jsonl)
+    /// The folder is created on the first access only; later calls just build the same URL.
+    private static var statsDirMade = false
     var statsURL: URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("browser")
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        if !App.statsDirMade { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); App.statsDirMade = true }
         return d.appendingPathComponent("stats.jsonl")
     }
     func record(_ t: Tab, ms: Int, error: String?) {

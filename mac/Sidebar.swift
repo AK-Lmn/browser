@@ -144,6 +144,8 @@ final class PinTile: NSView {
     var pressed = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
     var onModClick: ((NSEvent.ModifierFlags) -> Void)?   // shift or cmd held: select instead of open
+    var menuProvider: (() -> NSMenu?)?   // built on right-click, see PinGridView.set
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
     init(tab: Tab, selected: Bool) {
         tabID = tab.id; favicon = tab.favicon; self.selected = selected
         let host = URL(string: tab.pinnedURL?.absoluteString ?? tab.shown)?.host ?? tab.title
@@ -202,23 +204,41 @@ final class PinGridView: NSView {
     private var order: [UUID] = []
     var onDelete: (([UUID]) -> Void)?
 
-    func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: (Tab) -> NSMenu, selectionMenu: (([UUID]) -> NSMenu)? = nil) {
-        subviews.forEach { $0.removeFromSuperview() }
+    /// Tile identity as drawn: a refresh with the same tabs, selection, titles, favicons and width keeps the tiles.
+    private struct PinSig: Equatable {
+        let id: UUID, selected: Bool, title: String, shown: String, pinnedURL: String?, favicon: ObjectIdentifier?
+        init(_ t: Tab, _ selected: Bool) {
+            id = t.id; self.selected = selected; title = t.title; shown = t.shown
+            pinnedURL = t.pinnedURL?.absoluteString; favicon = t.favicon.map { ObjectIdentifier($0) }
+        }
+    }
+    private var sigs: [PinSig] = []
+    private var sigWidth: CGFloat = -1
+
+    func set(_ items: [(Tab, Bool)], onClick: @escaping (Tab) -> Void, menu: @escaping (Tab) -> NSMenu, selectionMenu: (([UUID]) -> NSMenu)? = nil) {
         order = items.map { $0.0.id }
         marked.removeAll { !order.contains($0) }
         if let a = anchor, !order.contains(a) { anchor = nil }
         let w = SB.tileW(width: bounds.width > 0 ? bounds.width : SB.width)
+        let next = items.map { PinSig($0.0, $0.1) }
+        if next == sigs, w == sigWidth, subviews.count == items.count { return }   // unchanged: keep the tiles and their hover and press state
+        sigs = next; sigWidth = w
+        subviews.forEach { $0.removeFromSuperview() }
         for (i, (t, sel)) in items.enumerated() {
             let tile = PinTile(tab: t, selected: sel)
             tile.marked = marked.contains(t.id)
             tile.onClick = { [weak self] in self?.clearSelection(); onClick(t) }
             tile.onModClick = { [weak self] mods in self?.select(t.id, mods) }
-            tile.menu = menu(t)
+            let id = t.id
+            tile.menuProvider = { [weak self] in
+                // a multi-selection gets one menu for all marked tiles; otherwise the tile's own menu
+                if let s = self, s.marked.count > 1, s.marked.contains(id), let sm = selectionMenu { return sm(s.marked) }
+                return menu(t)
+            }
             let col = CGFloat(i % SB.gridCols), row = CGFloat(i / SB.gridCols)
             tile.frame = NSRect(x: SB.gutter + col * (w + SB.gridGap), y: row * (SB.tileH + SB.gridGap), width: w, height: SB.tileH)
             addSubview(tile)
         }
-        if marked.count > 1, let sm = selectionMenu { for case let tile as PinTile in subviews where tile.marked { tile.menu = sm(marked) } }
     }
     private var tiles: [PinTile] { subviews.compactMap { $0 as? PinTile } }
     private func paint() { for t in tiles { t.marked = marked.contains(t.tabID) } }
@@ -316,6 +336,9 @@ final class RowCell: NSView {
     var divider = false
     var closeBtn: TabButton?
     var clickAction: (() -> Void)?
+    /// Tab rows build their menu on the first right-click, not for every row on every sidebar reload.
+    var menuProvider: (() -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? self.menu }
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -450,7 +473,7 @@ final class RowCell: NSView {
                 x.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), x.centerYAnchor.constraint(equalTo: centerYAnchor),
                 x.widthAnchor.constraint(equalToConstant: 18), x.heightAnchor.constraint(equalToConstant: 18),
             ])
-            menu = app.tabMenu(t)
+            menuProvider = { [weak app] in app?.tabMenu(t) }
             setAccessibilityLabel(t.title)
         }
         setAccessibilityRole(.button)
