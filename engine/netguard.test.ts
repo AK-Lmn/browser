@@ -1,4 +1,4 @@
-import { test, expect, beforeAll, afterAll } from "bun:test"
+import { test, expect, beforeAll, afterAll, describe } from "bun:test"
 import { classify, guardUrl } from "./netguard"
 import { readPage } from "./reader"
 
@@ -65,4 +65,21 @@ test("MCP fetch_page refuses localhost end to end and names the override", async
   const r = JSON.parse(new TextDecoder().decode(line))
   expect(r.result.isError).toBe(true)
   expect(r.result.content[0].text).toContain("BROWSER_ALLOW_PRIVATE_FETCH=1")
+})
+
+import { pinned } from "./netguard"
+describe("pinned", () => {
+  test("rewrites host to the checked IP and keeps Host + TLS name", () => {
+    const p = pinned(new URL("https://example.com:8443/a?b=1"), "93.184.216.34")
+    expect(p.url.href).toBe("https://93.184.216.34:8443/a?b=1")
+    expect(p.headers.host).toBe("example.com:8443")
+    expect(p.tls?.serverName).toBe("example.com")
+  })
+  test("brackets IPv6, no pin for literals", () => {
+    expect(pinned(new URL("http://a.test/"), "2606:4700::1").url.hostname).toBe("[2606:4700::1]")
+    expect(pinned(new URL("http://1.2.3.4/"), undefined).headers).toEqual({})
+  })
+  test("guardUrl returns the first checked address", async () => {
+    expect(await guardUrl(new URL("http://a.test/"), async () => ["93.184.216.34"])).toBe("93.184.216.34")
+  })
 })
