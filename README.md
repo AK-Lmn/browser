@@ -133,3 +133,7 @@ Every http(s) navigation starts WebKit on the real URL (hidden) and, at the same
     bun test
 
 Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Vendored xterm.js keeps its own MIT licence in `engine/vendor/xterm/LICENSE`.
