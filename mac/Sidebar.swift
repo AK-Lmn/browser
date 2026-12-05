@@ -340,9 +340,15 @@ final class RowCell: NSView {
         if let f = t.favicon { v.image = f } else { v.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor }
         return v
     }
+    // Symbol images are immutable and tinted per view, so every row and tile can share one loaded image.
+    private static var symbols: [String: NSImage] = [:]
     static func symbol(_ name: String, _ size: CGFloat, _ w: NSFont.Weight, _ tint: NSColor) -> NSImageView {
         let v = NSImageView(); v.translatesAutoresizingMaskIntoConstraints = false
-        v.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: w))
+        let key = "\(name)|\(size)|\(w.rawValue)"
+        if let img = symbols[key] { v.image = img }
+        else if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: w)) {
+            symbols[key] = img; v.image = img
+        }
         v.contentTintColor = tint
         return v
     }
