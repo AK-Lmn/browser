@@ -17,7 +17,7 @@ export async function launchApp(): Promise<void> {
   if (noOpen()) return
   try {
     const running = Bun.spawnSync(["pgrep", "-f", "browser.app/Contents/MacOS/browser"]).exitCode === 0
-    if (!running) await Bun.spawn(["open", "-a", "browser"]).exited
+    if (!running) await Bun.spawn(["open", "-b", "si.flisk.browser"]).exited
   } catch {}
 }
 
