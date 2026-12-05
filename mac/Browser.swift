@@ -1349,9 +1349,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if t.isPrivate { return }   // private loads are not written to the stats log (the browsing history file)
         guard let data = try? JSONSerialization.data(withJSONObject: row), var line = String(data: data, encoding: .utf8) else { return }
         line += "\n"
-        if let h = try? FileHandle(forWritingTo: statsURL) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
-        else { try? line.write(to: statsURL, atomically: true, encoding: .utf8) }
-        if case .today = usage { usage = nil; refreshChips() }   // a failed read stays failed until the user presses Refresh
+        let url = statsURL   // resolved on main (creates the folder once); the append itself runs on the serial write queue
+        App.sessionWriteQueue.async { [weak self] in
+            if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
+            else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+            DispatchQueue.main.async { if case .today = self?.usage { self?.usage = nil; self?.refreshChips() } }   // a failed read stays failed until the user presses Refresh
+        }
     }
     @objc func showStats() {
         addTab(url: nil)
