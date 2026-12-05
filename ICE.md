@@ -6,7 +6,7 @@ ICE = Impact x Confidence x Ease / 100, each rated 1-10. These are rough guesses
 |---|---|---|---|---|---|---|
 | 1 | HTML5 parser (html5ever) + DOM | 10 | 9 | 8 | 7.20 | Reuse a proven crate. Core of everything. |
 | 2 | TLS 1.3 + OS cert store | 10 | 9 | 8 | 7.20 | rustls. Do not write crypto. |
-| 3 | Headless fetch CLI (--dump html|md|png|pdf) | 9 | 9 | 8 | 6.48 | Lightpanda has this. Fastest path to a usable product. |
+| 3 | Headless fetch CLI (--dump html, md, png, pdf) | 9 | 9 | 8 | 6.48 | Lightpanda has this. Fastest path to a usable product. |
 | 4 | HTTP/1.1+2 networking process | 10 | 9 | 7 | 6.30 | Use hyper or libcurl. Sandbox separation is the extra work. |
 | 5 | Native MCP server + agent mode | 9 | 8 | 8 | 5.76 | Cheap and differentiating. Fits fx's MCP/ACP style. |
 | 6 | CI startup-time and binary-size budget | 7 | 9 | 9 | 5.67 | Direct borrow from fx. Keeps it lightweight over time. |

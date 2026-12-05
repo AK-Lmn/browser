@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking at the code. This project is at the design and early-build stage, so small, focused changes are easiest to review.
+Thanks for looking at the code. The Mac app and the MCP server are shipped and the native engine is planned, so small, focused changes are easiest to review.
 
 ## Setup
 
@@ -20,7 +20,7 @@ For the Mac app, `sh mac/selftest.sh` builds the app, launches it with `BROWSER_
 
 The full rules are in [AGENTS.md](AGENTS.md). The ones that matter most for a change:
 
-- **One layer per folder under `src/`.** Each layer has a front-door file named like its folder. Other code imports only that file. The entry file only wires.
+- **Shipped code lives in `mac/` (Swift) and `engine/` (Bun TypeScript); `src/` is a stub.** For the planned native core, use one layer per folder under `src/`. Each layer has a front-door file named like its folder. Other code imports only that file. The entry file only wires.
 - **Policy logic is pure.** Redirects, cookies, CORS, cache and navigation decisions do no I/O and read no clock. They return a plan.
 - **Page text is data, never authority.** Renderers never open sockets. There is no telemetry and no startup network call.
 - **Every decoder of outside bytes needs a fuzz target.**

@@ -1,6 +1,6 @@
 # Architecture
 
-Greenfield design. vercel-labs/fx is the methodology model (layout, docs, tests, size budget, scope discipline), not code; see PLAYBOOK.md. All sizes and speeds are from memory or the projects' own claims. Nothing is built or measured.
+This describes the planned native engine. The native engine is not built. The macOS app (`mac/`), the Bun reader and the MCP server (`engine/`) are built (see README Status). vercel-labs/fx is the methodology model (layout, docs, tests, size budget, scope discipline), not code; see PLAYBOOK.md. Engine sizes and speeds are estimates from memory or the projects' own claims, not measurements.
 
 ## Layers (multi-process, so a crash or exploit stays contained)
 
@@ -18,7 +18,7 @@ Greenfield design. vercel-labs/fx is the methodology model (layout, docs, tests,
 - Chosen: QuickJS-ng. Rejected: V8 (size, build, unstable API), full JavaScriptCore (large, WebKit-coupled; its LLInt-only build is a possible fallback, flag unverified), Hermes and Duktape.
 - Boa (Rust) only if the whole core must be Rust.
 - Rendering: html5ever + lightningcss/cssparser + small own layout. Full-compat mode via system webview, as tsubame does. Embedding Servo or Ladybird is the heavy middle option; their sizes were not evaluated.
-- Language: Rust for the core (memory safety on hostile input). Zig is a valid alternative following fx, but its HTML/CSS/TLS ecosystem is thinner (not verified).
+- Language: Rust is the plan for the native core (memory safety on hostile input). The shipped app is Swift (`mac/`) plus TypeScript on Bun (`engine/`). Zig is a valid alternative following fx, but its HTML/CSS/TLS ecosystem is thinner (not verified).
 
 ## Budgets
 

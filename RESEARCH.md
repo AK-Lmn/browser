@@ -1,6 +1,6 @@
 # Research
 
-Sources and caveats. Nothing was cloned, built or benchmarked. Sizes and speed ratios are from memory unless stated.
+Sources and caveats. The native engine is not built. The macOS app, Bun reader and MCP server are (see README Status). BENCH.md numbers come from one macOS run. Engine sizes and speed ratios are estimates from memory unless stated.
 
 ## vercel-labs/fx
 https://github.com/vercel-labs/fx (also /sdk, /examples/browser-agent, /benchmarks, https://fx.sh/docs)
