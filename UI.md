@@ -1,4 +1,4 @@
-# UI direction: Arc + Dia
+# UI direction: sidebar-first, agent-friendly browser UI
 
 Reference points, not copies. ICE = Impact x Confidence x Ease / 100, rough guesses.
 
