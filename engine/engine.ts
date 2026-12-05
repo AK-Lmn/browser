@@ -17,7 +17,7 @@ Bun.serve({
     if (foreign(req)) return new Response("forbidden", { status: 403 })
     const t0 = performance.now()
     const target = new URL(req.url).searchParams.get("url")
-    if (!target) return new Response("missing ?url=", { status: 400 })
+    if (!target) return new Response("This is the browser reader. Ask it for a page with ?url=, for example /?url=https://example.com", { status: 400 })
     let base: URL
     try { base = new URL(target) } catch { return new Response("bad url", { status: 400 }) }
     if (!/^https?:$/.test(base.protocol)) return new Response("http(s) only", { status: 400 })

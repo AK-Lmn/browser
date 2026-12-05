@@ -11,6 +11,9 @@ test("engine refuses foreign Host, Origin and cross-site requests but serves the
   const p = await up();
   const u = `http://127.0.0.1:${port}/?url=ftp://x`;   // non-http(s): answers 400 without any network access
   expect((await fetch(u)).status).toBe(400);                                                       // allowed through to validation
+  const root = await fetch(`http://127.0.0.1:${port}/`);                             // a first visit to the root explains itself
+  expect(root.status).toBe(400);
+  expect(await root.text()).toContain("This is the browser reader");
   expect((await fetch(u, { headers: { host: "evil.example" } })).status).toBe(403);
   expect((await fetch(u, { headers: { origin: "https://evil.example" } })).status).toBe(403);
   expect((await fetch(u, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
