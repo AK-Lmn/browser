@@ -17,7 +17,12 @@ final class TermWebView: WKWebView {
     // Edit > Paste sends the clipboard to the shell directly, as keystrokes, rather than relying on the page's paste path.
     @objc func paste(_ sender: Any?) {
         guard let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { return }
-        pane?.sendText(s)
+        // Paste goes through xterm's own paste(), which wraps the text in bracketed-paste markers only when the shell asked for them
+        // (so a shell that has not enabled it shows no stray escape codes) and normalises newlines. ESC is dropped first so the
+        // text cannot end a bracketed paste early.
+        let clean = s.replacingOccurrences(of: "\u{1b}", with: "")
+        guard let d = try? JSONSerialization.data(withJSONObject: [clean]), let arr = String(data: d, encoding: .utf8) else { return }
+        evaluateJavaScript("window.__term&&window.__term.paste(\(arr)[0])")
     }
     // xterm keeps its selection internally, so route Edit > Copy through the page.
     @objc func copy(_ sender: Any?) {

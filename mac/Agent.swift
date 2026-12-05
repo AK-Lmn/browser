@@ -16,7 +16,7 @@ struct Harness {
         default: return "\(bin) --model \(model)"
         }
     }
-    // BANNED FOREVER: Gemini CLI (people got their accounts banned). Never add it back, not here, not in the palette, not in docs.
+    // Gemini CLI is deliberately not offered. Do not add it here, in the palette or in docs without a review.
     static let all: [Harness] = [
         Harness(id: "claude", name: "Claude Code", bin: "claude", models: ["opus", "sonnet", "haiku"], installHint: "npm i -g @anthropic-ai/claude-code"),
         Harness(id: "codex", name: "Codex", bin: "codex", models: ["gpt-5", "gpt-5-codex", "o3"], installHint: "npm i -g @openai/codex"),
@@ -58,7 +58,9 @@ extension App {
     /// New Agent button: first use asks which harness and model, later uses start straight away.
     @objc func newAgent() {
         guard let h = AgentPrefs.harness, h.installed else { showAgentSettings(); return }
-        runAgent(h, model: AgentPrefs.model)
+        // A stored model that the harness no longer lists falls back to the default.
+        let m = AgentPrefs.model
+        runAgent(h, model: h.models.contains(m) ? m : "")
     }
     @objc func showAgentSettings() {
         guard let root = window.contentView else { return }

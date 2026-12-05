@@ -10,7 +10,7 @@ Checked in the source and by running `bun test`:
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
-- **Tests**: `bun test` runs 35 tests in 6 files and passes (Bun 1.4.4, Linux). The Swift self-tests need macOS (`mac/selftest.sh`).
+- **Tests**: `bun test` runs 39 tests in 7 files and passes (Bun 1.4.4, Linux). The Swift self-tests need macOS (`mac/selftest.sh`).
 
 Planned, not built: the multi-process native engine (Rust core, html5ever, QuickJS-ng, own layout and PDF writer), the `browser fetch --dump html|md|png|pdf` CLI, the networking process, the OS sandbox and the CI size and startup budgets. See [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md). `src/` holds only a stub entry point (`src/index.ts`, which prints a version).
 
@@ -71,7 +71,7 @@ Goal, not built: one small static binary that can fetch a page, run its JavaScri
 - vercel-labs/fx is a Zig terminal coding agent, not a browser. It is the methodology model (layout, docs, tests, size budget, scope discipline), not code: no fx code is used. See [PLAYBOOK.md](PLAYBOOK.md).
 - QuickJS has no JIT, so it is roughly 20-50x slower than V8 on hot loops (estimate, not measured), and it has no WebAssembly. A separate runtime (wasmi or wasm3) is needed, and Wasm is interpreted.
 - Not realistic soon: full CSS grid fidelity, JIT-class JS speed, video/DRM, WebGL/WebGPU, a real extension store, Chrome-level compatibility.
-- The linux2wasm/unkernel sandbox is a stretch goal. unkernel is GPL-2.0, so keep it a separate add-on.
+- The unkernel Wasm sandbox is a stretch goal. unkernel is GPL-2.0, so keep it a separate add-on.
 
 ## Passkeys and profiles (mac app)
 
@@ -105,7 +105,7 @@ Security notes:
 - Child env drops `TERM_TOKEN`, `BENCH`, `BROWSER_DEMO`. `term.ts` never logs keystrokes or output. The shell runs as you with your normal permissions: that is the point of a terminal.
 - Tests: `bun test engine/term.test.ts` (shell runs, env scrubbed, exits on stdin EOF).
 
-Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; pinned at @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, checked in and verified by SHA256SUMS, never loaded from a CDN). Re-vendor manually to update.
+Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; pinned at @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, checked in and verified by SHA256SUMS, never loaded from a CDN). One local patch: in `xterm.js` the escape-sequence `PAYLOAD_LIMIT` is `2e5` instead of the upstream `1e7`, which caps the size of a single control-string payload the terminal pane will buffer; `xterm.css` and `addon-fit.js` are byte-identical to upstream. `xterm.css` also carries code derived from VS Code (MIT, Copyright (c) Microsoft Corporation). Re-vendor manually to update, and re-apply the patch.
 
 ## Parallel engine (Bun preview + WebKit)
 

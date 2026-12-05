@@ -31,7 +31,7 @@ ICE = Impact x Confidence x Ease / 100, each rated 1-10. These are rough guesses
 | 25 | Canvas 2D (tiny-skia) | 5 | 6 | 5 | 1.50 | Common on pages, not essential. |
 | 26 | Accessibility tree + keyboard navigation | 8 | 6 | 3 | 1.44 | Important and often skipped. Platform bridges are hard. |
 | 27 | CSS grid, tables, positioned and floated layout | 8 | 6 | 3 | 1.44 | Needed for real-world pages. |
-| 28 | Wasm Linux sandbox (linux2wasm/unkernel) for extensions and tools | 6 | 4 | 3 | 0.72 | Cool, but GPL-2.0, needs JSPI, and its claims are unverified. Stretch goal. |
+| 28 | Wasm Linux sandbox (unkernel) for extensions and tools | 6 | 4 | 3 | 0.72 | Cool, but GPL-2.0, needs JSPI, and its claims are unverified. Stretch goal. |
 | 29 | E2E-encrypted bookmark/history sync | 4 | 5 | 3 | 0.60 | Nice to have, far later. No surveyed reference. |
 | 30 | Minimal WebExtensions subset | 6 | 4 | 2 | 0.48 | Huge API surface. Defer it. |
 | 31 | Video/audio playback and DRM | 7 | 3 | 2 | 0.42 | Pull in a platform media framework. DRM is effectively out. |

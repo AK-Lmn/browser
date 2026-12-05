@@ -2,7 +2,10 @@
 // Not a real browser engine (no layout/paint); a reader-style renderer. Tells the browser to fall back to WebKit when a page needs JS.
 import { readPage, STYLE } from "./reader"
 const port = Number(process.env.PORT ?? 7777)
-const esc = (s: string) => s.replace(/</g, "&lt;")
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+// The reader output is inert markup: no script, no framing, no outside connections except images.
+const SEC = { "content-security-policy": "default-src 'none'; img-src * data:; style-src 'unsafe-inline'", "x-content-type-options": "nosniff" }
+const R = (body: string, init: ResponseInit = {}) => new Response(body, { ...init, headers: { ...SEC, ...(init.headers as Record<string, string>) } })
 // Only the app itself may use this port. A web page in any browser can aim a request at 127.0.0.1 (CSRF, DNS rebinding),
 // and this server fetches whatever URL it is given, so refuse foreign Host headers, Origin-carrying requests and cross-site fetches.
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i
@@ -14,20 +17,20 @@ Bun.serve({
   port,
   hostname: "127.0.0.1",
   async fetch(req) {
-    if (foreign(req)) return new Response("forbidden", { status: 403 })
+    if (foreign(req)) return R("forbidden", { status: 403 })
     const t0 = performance.now()
     const target = new URL(req.url).searchParams.get("url")
-    if (!target) return new Response("This is the browser reader. Ask it for a page with ?url=, for example /?url=https://example.com", { status: 400 })
+    if (!target) return R("This is the browser reader. Ask it for a page with ?url=, for example /?url=https://example.com", { status: 400 })
     let base: URL
-    try { base = new URL(target) } catch { return new Response("bad url", { status: 400 }) }
-    if (!/^https?:$/.test(base.protocol)) return new Response("http(s) only", { status: 400 })
-    const fail = (msg: string, status: number) => new Response(`<!doctype html><meta charset=utf-8>${STYLE}<h1>Cannot open page</h1><p>${esc(msg)}</p><p><a href="${esc(base.href)}">${esc(base.href)}</a></p>`,
+    try { base = new URL(target) } catch { return R("bad url", { status: 400 }) }
+    if (!/^https?:$/.test(base.protocol)) return R("http(s) only", { status: 400 })
+    const fail = (msg: string, status: number) => R(`<!doctype html><meta charset=utf-8>${STYLE}<h1>Cannot open page</h1><p>${esc(msg)}</p><p><a href="${esc(base.href)}">${esc(base.href)}</a></p>`,
       { status, headers: { "content-type": "text/html; charset=utf-8", "x-engine-fallback": "error" } })
     try {
       const r = await readPage(base, { rewriteLinks: true })
       const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-engine-ms": (performance.now() - t0).toFixed(0), "x-text-len": String(r.textLen), "x-scripts": String(r.scripts) }
       if (r.textLen < 800) headers["x-engine-fallback"] = "js-needed"
-      return new Response(r.html, { headers })
+      return R(r.html, { headers })
     } catch (e) { console.error("read failed:", base.href, String(e)); return fail(String(e).replace(/^.*?: /, ""), 502) }
   },
 })

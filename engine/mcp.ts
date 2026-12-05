@@ -1,7 +1,7 @@
 // MCP server (stdio, newline-delimited JSON-RPC, zero dependencies) for the browser.
 // Tools: fetch_page, search, open_in_browser, browser_stats, plus list_tabs, get_dom_outline, query_selector, click, fill_form,
 // wait_for, get_console_and_network, assert_text_or_state, accessibility_snapshot (control.ts: drive the real page in the app).
-import { readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
+import { MAX_BODY, readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
 import { controlTools, isControlTool, callControl } from "./control"
 import { homedir } from "os"
 import { readFileSync } from "fs"
@@ -44,6 +44,7 @@ async function fetchMd(u: string, js: unknown = "auto") {
   }
   let md = toMarkdown(r.html)
   if (md.length > MAX) md = md.slice(0, MAX) + "\n\n[truncated at " + MAX + " chars]"
+  if (r.truncated) md += "\n\n[page body truncated at " + MAX_BODY / 1048576 + " MB]"
   const head = r.rendered ? "(rendered with JavaScript in the browser app)\n\n" : ""
   const warn = !r.rendered && r.textLen < 800 && mode !== false
     ? "> Note: very little text found; this page probably needs JavaScript, so the content may be incomplete. To render it: " + NO_JS + ". Or use open_in_browser to see it in WebKit.\n\n"

@@ -32,3 +32,16 @@ test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const still = alive(); if (still) process.kill(pid, "SIGKILL");
   expect(still).toBe(false);
 });
+test("error page escapes quotes in the URL and every response carries CSP and nosniff", async () => {
+  const p = await up();
+  const q = `http://127.0.0.1:${port}/`;
+  for (const u of [q, q + "?url=ftp://x", q + "?url=" + encodeURIComponent('http://a"onmouseover="alert(1)/x')]) {
+    const r = await fetch(u); const t = await r.text();
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; img-src * data:; style-src 'unsafe-inline'");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(t).not.toContain('"onmouseover="');
+  }
+  const t = await (await fetch(q + "?url=" + encodeURIComponent('http://a"onmouseover="alert(1)/x'))).text();
+  expect(t).toContain("&quot;onmouseover=");
+  p.kill();
+});

@@ -1232,9 +1232,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if let h = r.response as? HTTPURLResponse {
             owner(w)?.status = h.statusCode
             // Bun reader can't render this page (needs JS, or it errored): hand the real URL to WebKit.
-            if h.url?.host == "127.0.0.1", h.value(forHTTPHeaderField: "x-engine-fallback") != nil,
+            if h.url?.host == "127.0.0.1", h.url?.port == 7777, h.value(forHTTPHeaderField: "x-engine-fallback") != nil,
                let c = URLComponents(url: h.url!, resolvingAgainstBaseURL: false),
-               let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w) {
+               let real = c.queryItems?.first(where: { $0.name == "url" })?.value, let u = URL(string: real), let t = owner(w),
+               ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
                 t.fellBack = true; t.status = 200
                 if t === tab { ToastCenter.show(ToastSpec(body: L("toast.fallback_webkit"), id: "fallback")); refreshChrome() }
                 decisionHandler(.cancel)
