@@ -58,7 +58,9 @@ extension App {
     /// New Agent button: first use asks which harness and model, later uses start straight away.
     @objc func newAgent() {
         guard let h = AgentPrefs.harness, h.installed else { showAgentSettings(); return }
-        runAgent(h, model: AgentPrefs.model)
+        // A stored model that the harness no longer lists falls back to the default.
+        let m = AgentPrefs.model
+        runAgent(h, model: h.models.contains(m) ? m : "")
     }
     @objc func showAgentSettings() {
         guard let root = window.contentView else { return }

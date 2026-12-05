@@ -44,7 +44,10 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let b = m.body as? [String: Any], let host = b["host"] as? String, !host.isEmpty, told.insert(host).inserted else { return }
+        // The host comes from WebKit's frame origin, not from the page-supplied message body.
+        guard (m.body as? [String: Any]) != nil, !m.frameInfo.securityOrigin.host.isEmpty else { return }
+        let host = m.frameInfo.securityOrigin.host
+        guard told.insert(host).inserted else { return }
         let page = m.webView?.url
         ToastCenter.show(ToastSpec(body: L("passkey.fail_body", ["host": host]), actionTitle: L("passkey.fail_action"),
                                    action: { if let p = page { Passkeys.openInSystemBrowser(p) } }, id: "passkey"))
