@@ -170,3 +170,20 @@ test("mcp.ts over stdio: tools/list has 28 tools and a page tool without the app
   expect(a.result.tools.length).toBe(28)
   expect(b.result.isError).toBe(true); expect(b.result.content[0].text).toContain(OFF)
 })
+
+test("fetch_page and search with a missing argument say which argument is missing", async () => {
+  const p = Bun.spawn([process.execPath, import.meta.dir + "/mcp.ts"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, BROWSER_CONTROL_SOCK: dir + "/none.sock" } })
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "fetch_page", arguments: {} } }) + "\n")
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search", arguments: {} } }) + "\n")
+  p.stdin.flush()
+  const rd = p.stdout.getReader(); let buf = ""
+  while ((buf.match(/\n/g) ?? []).length < 2) { const { value, done } = await rd.read(); if (done) break; buf += new TextDecoder().decode(value) }
+  p.kill()
+  const byId = new Map(buf.trim().split("\n").map(l => JSON.parse(l)).map(m => [m.id, m]))   // replies may arrive in any order
+  const a = byId.get(1), b = byId.get(2)
+  expect(a.result.isError).toBe(true)
+  expect(a.result.content[0].text).toContain("url is missing")
+  expect(a.result.content[0].text).not.toContain("undefined")
+  expect(b.result.isError).toBe(true)
+  expect(b.result.content[0].text).toContain("query is missing")
+})
