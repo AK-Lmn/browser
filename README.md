@@ -19,7 +19,7 @@ Checked in the source and by running `bun test`:
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
-- **Tests**: `bun test` runs 95 tests in 8 files and passes (Bun 1.4.4, Linux). The Swift self-tests need macOS (`mac/selftest.sh`).
+- **Tests**: `bun test` runs every engine test and passes (checked on Bun 1.4.4, Linux). Run it for the current count. The Swift self-tests need macOS (`mac/selftest.sh`).
 
 Planned, not built: the multi-process native engine (Rust core, html5ever, QuickJS-ng, own layout and PDF writer), the `browser fetch --dump html|md|png|pdf` CLI, the networking process, the OS sandbox and the CI size and startup budgets. See [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md). `src/` holds only a stub entry point (`src/index.ts`, which prints a version).
 
