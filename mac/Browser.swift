@@ -209,7 +209,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         window.isMovableByWindowBackground = true
         TrafficLights.keepAligned(window)
 
-        // Whole window is frosted glass (Dia/Arc look); the page floats on top as a rounded card.
+        // Whole window is frosted glass; the page floats on top as a rounded card.
         let root = NSVisualEffectView()
         root.material = .sidebar; root.blendingMode = .behindWindow; root.state = .active
         window.contentView = root
