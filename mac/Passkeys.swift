@@ -41,7 +41,7 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
 
 
     /// Without the OS entitlement, create/get for a public key goes to PasskeyProvider (a local software authenticator).
-    /// Conditional (autofill) requests and anything the provider cannot do are left to the browser, whose failure still offers the system browser.
+    /// Conditional (autofill) requests are left to the browser, which cannot serve them without the entitlement. A create the provider cannot do still offers the system browser.
     static func providerJS() -> String {
         """
         (function(){if(!navigator.credentials||window.__fliskPk||!window.PublicKeyCredential)return;window.__fliskPk=1;
@@ -49,7 +49,8 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         function b2s(b){var u=ArrayBuffer.isView(b)?new Uint8Array(b.buffer,b.byteOffset,b.byteLength):new Uint8Array(b),s='';for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')}
         function s2b(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var s=atob(t),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer}
         function desc(l){return (l||[]).map(function(d){return {id:b2s(d.id),type:d.type}})}
-        function err(r){return new DOMException(r.message||r.error,r.error||'NotAllowedError')}
+        function err(r){if(r.error==='TypeError')return new TypeError(r.message);return new DOMException(r.message||r.error,r.error||'NotAllowedError')}
+        function isBuf(x){return x instanceof ArrayBuffer||ArrayBuffer.isView(x)}
         function mk(r,att){var o={type:'public-key',id:r.id,rawId:s2b(r.rawId),authenticatorAttachment:'platform',
         getClientExtensionResults:function(){return {}}};
         var resp=att?{clientDataJSON:s2b(r.clientDataJSON),attestationObject:s2b(r.attestationObject),getTransports:function(){return ['internal']},
@@ -62,10 +63,12 @@ final class Passkeys: NSObject, WKScriptMessageHandler {
         return o}
         var oc=navigator.credentials.create.bind(navigator.credentials),og=navigator.credentials.get.bind(navigator.credentials);
         navigator.credentials.create=function(opt){if(!opt||!opt.publicKey)return oc(opt);var p=opt.publicKey;
-        return H.postMessage({op:'create',pk:{challenge:b2s(p.challenge),rp:p.rp,user:{id:b2s(p.user.id),name:p.user.name,displayName:p.user.displayName},
-        pubKeyCredParams:p.pubKeyCredParams,excludeCredentials:desc(p.excludeCredentials)}}).then(function(r){if(r&&r.error){if(r.error==='NotSupportedError'||r.error==='UnknownError'){try{N.postMessage({host:location.host,op:'create',err:r.error})}catch(_){}}throw err(r)}return mk(r,true)})};
+        if(!isBuf(p.challenge)||!p.user||!isBuf(p.user.id)||!p.rp)return Promise.reject(new TypeError('invalid publicKey options'));
+        try{return H.postMessage({op:'create',pk:{challenge:b2s(p.challenge),rp:p.rp,user:{id:b2s(p.user.id),name:p.user.name,displayName:p.user.displayName},
+        pubKeyCredParams:p.pubKeyCredParams,excludeCredentials:desc(p.excludeCredentials)}}).then(function(r){if(r&&r.error){if(r.error==='NotSupportedError'||r.error==='UnknownError'){try{N.postMessage({host:location.host,op:'create',err:r.error})}catch(_){}}throw err(r)}return mk(r,true)})}catch(e){return Promise.reject(e)}};
         navigator.credentials.get=function(opt){if(!opt||!opt.publicKey||opt.mediation==='conditional')return og(opt);var p=opt.publicKey;
-        return H.postMessage({op:'get',pk:{challenge:b2s(p.challenge),rpId:p.rpId,allowCredentials:desc(p.allowCredentials)}}).then(function(r){if(r&&r.error)throw err(r);return mk(r,false)})};
+        if(!isBuf(p.challenge))return Promise.reject(new TypeError('invalid publicKey options'));
+        try{return H.postMessage({op:'get',pk:{challenge:b2s(p.challenge),rpId:p.rpId,allowCredentials:desc(p.allowCredentials)}}).then(function(r){if(r&&r.error)throw err(r);return mk(r,false)})}catch(e){return Promise.reject(e)}};
         try{PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable=function(){return Promise.resolve(true)};
         PublicKeyCredential.isConditionalMediationAvailable=function(){return Promise.resolve(false)}}catch(_){}})();
         """

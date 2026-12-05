@@ -63,6 +63,7 @@ enum PasskeyStore {
         let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: r.id]
         let upd = SecItemUpdate(key as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if upd == errSecSuccess { return true }
+        if upd != errSecItemNotFound { return false }   // locked or denied: do not turn it into a confusing add
         var add = key; add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
@@ -124,14 +125,36 @@ final class PasskeyProvider: NSObject, WKScriptMessageHandlerWithReply {
         let proto = o.protocol.lowercased(), host = o.host.lowercased()
         guard !host.isEmpty, proto == "https" || (proto == "http" && host == "localhost") else { return nil }
         let defaultPort = proto == "https" ? 443 : 80
-        let port = o.port == 0 || o.port == defaultPort ? "" : ":\(o.port)"
+        let effPort = o.port == 0 ? defaultPort : o.port
+        // The frame's own URL must agree with its security origin (a sandboxed or opaque document must not pass as the real site).
+        guard let u = f.request.url, u.scheme?.lowercased() == proto, u.host?.lowercased() == host, (u.port ?? defaultPort) == effPort else { return nil }
+        let port = effPort == defaultPort ? "" : ":\(effPort)"
         return ("\(proto)://\(host)\(port)", host)
     }
     /// The relying party id must be the page's host or a parent domain of it, and not a bare top-level name.
     private func validRP(_ rp: String, host: String) -> Bool {
+        if isIPHost(host) || isIPHost(rp) { return rp == host }   // an address may only use itself
         guard rp == host || host.hasSuffix("." + rp) else { return false }
+        if PasskeyProvider.sharedSuffixes.contains(rp) { return false }   // never a public or multi-tenant suffix
         return rp.contains(".") || rp == "localhost"
     }
+    private func isIPHost(_ h: String) -> Bool { h.contains(":") || h.contains("[") || (!h.isEmpty && h.allSatisfy { $0.isNumber || $0 == "." }) }
+    /// Not the full Public Suffix List: the common public and multi-tenant suffixes, so one tenant cannot claim the whole suffix.
+    /// Anything missing here is a gap; embedding the real list is the follow-up.
+    static let sharedSuffixes: Set<String> = [
+        "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "co.nz", "co.za", "co.in", "co.kr", "com.br", "com.cn", "com.mx", "com.tr", "com.ar",
+        "github.io", "gitlab.io", "herokuapp.com", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com", "appspot.com",
+        "azurewebsites.net", "cloudfront.net", "amazonaws.com", "s3.amazonaws.com", "blogspot.com", "wordpress.com", "onrender.com", "fly.dev", "surge.sh", "glitch.me",
+        "repl.co", "trycloudflare.com", "ngrok.io", "ngrok-free.app", "myshopify.com", "cloudflare.net", "azureedge.net", "wixsite.com", "weebly.com", "bitbucket.io"]
+    private func clean(_ s: String, _ n: Int = 64) -> String {
+        let kept = s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0) && $0.value != 0x202E && $0.value != 0x202D }
+        var v = String.UnicodeScalarView(); v.append(contentsOf: kept)
+        return String(String(v).prefix(n))
+    }
+    private static let b64url = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]+$")
+    private func isB64url(_ s: String) -> Bool { PasskeyProvider.b64url.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+    /// One request at a time per web view, and only from a visible tab: a page cannot stack prompts.
+    private var busy = Set<ObjectIdentifier>()
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let body = m.body as? [String: Any], let op = body["op"] as? String, let pk = body["pk"] as? [String: Any] else {
@@ -140,25 +163,40 @@ final class PasskeyProvider: NSObject, WKScriptMessageHandlerWithReply {
         guard let (origin, host) = frameOrigin(m.frameInfo) else {
             replyHandler(fail("NotAllowedError", "passkeys need a secure top-level page"), nil); return
         }
-        guard let challenge = pk["challenge"] as? String, PKB64.dec(challenge) != nil else {
+        guard let challenge = pk["challenge"] as? String, isB64url(challenge), PKB64.dec(challenge) != nil else {
             replyHandler(fail("TypeError", "missing challenge"), nil); return
         }
-        let win = m.webView?.window
-        if op == "create" { create(pk, origin: origin, host: host, challenge: challenge, window: win, reply: replyHandler) }
-        else if op == "get" { get(pk, origin: origin, host: host, challenge: challenge, window: win, reply: replyHandler) }
-        else { replyHandler(fail("NotSupportedError", "unknown operation"), nil) }
+        guard let wv = m.webView, let win = wv.window, !wv.isHiddenOrHasHiddenAncestor else {
+            replyHandler(fail("NotAllowedError", "the page is not visible"), nil); return
+        }
+        let wid = ObjectIdentifier(wv)
+        guard busy.insert(wid).inserted else { replyHandler(fail("NotAllowedError", "another passkey request is in progress"), nil); return }
+        let reply: (Any?, String?) -> Void = { [weak self] a, b in
+            self?.busy.remove(wid)
+            replyHandler(a, b)
+        }
+        // The page must still be on the same origin when the person answers (it may have navigated while the prompt was open).
+        let same: () -> Bool = { [weak self, weak wv] in
+            guard let self = self, let w = wv, let f = w.url, let h = f.host?.lowercased() else { return false }
+            let p = (f.scheme ?? "").lowercased(), dp = p == "https" ? 443 : 80, port = f.port ?? dp
+            let suffix = port == dp ? "" : ":\(port)"
+            return h == host && "\(p)://\(h)\(suffix)" == origin && self.busy.contains(wid)
+        }
+        if op == "create" { create(pk, origin: origin, host: host, challenge: challenge, window: win, still: same, reply: reply) }
+        else if op == "get" { get(pk, origin: origin, host: host, challenge: challenge, window: win, still: same, reply: reply) }
+        else { reply(fail("NotSupportedError", "unknown operation"), nil) }
     }
 
     // MARK: create
 
-    private func create(_ pk: [String: Any], origin: String, host: String, challenge: String, window: NSWindow?, reply: @escaping (Any?, String?) -> Void) {
+    private func create(_ pk: [String: Any], origin: String, host: String, challenge: String, window: NSWindow?, still: @escaping () -> Bool, reply: @escaping (Any?, String?) -> Void) {
         let rpDict = pk["rp"] as? [String: Any]
         let rpId = ((rpDict?["id"] as? String) ?? host).lowercased()
         guard validRP(rpId, host: host) else { reply(fail("SecurityError", "the relying party id does not match this site"), nil); return }
-        guard let user = pk["user"] as? [String: Any], let uid = user["id"] as? String, let handle = PKB64.dec(uid), handle.count > 0, handle.count <= 64 else {
+        guard let user = pk["user"] as? [String: Any], let uid = user["id"] as? String, isB64url(uid), let handle = PKB64.dec(uid), handle.count > 0, handle.count <= 64 else {
             reply(fail("TypeError", "missing user"), nil); return
         }
-        let name = (user["name"] as? String) ?? "", display = (user["displayName"] as? String) ?? name
+        let name = clean((user["name"] as? String) ?? ""), display = clean((user["displayName"] as? String) ?? name)
         let algs = (pk["pubKeyCredParams"] as? [[String: Any]])?.compactMap { $0["alg"] as? Int } ?? []
         guard algs.isEmpty || algs.contains(-7) else { reply(fail("NotSupportedError", "only ES256 is supported"), nil); return }
         let existing = PasskeyStore.forRP(rpId)
@@ -166,12 +204,12 @@ final class PasskeyProvider: NSObject, WKScriptMessageHandlerWithReply {
         if existing.contains(where: { excluded.contains($0.id) }) { reply(fail("InvalidStateError", "a passkey for this account already exists"), nil); return }
 
         let title = L("passkey.create_title", ["host": rpId])
-        let detail = L("passkey.create_body", ["name": name.isEmpty ? display : name])
+        let detail = L("passkey.create_body", ["name": name.isEmpty ? display : name]) + (rpId == host ? "" : "\n(" + host + ")")
         confirm(window: window, title: title, detail: detail, button: L("passkey.create_action"), choices: nil) { [weak self] ok, _ in
             guard let self = self else { return }
             guard ok else { reply(self.fail("NotAllowedError", "cancelled"), nil); return }
             self.ownerCheck(reason: title) { granted in
-                guard granted else { reply(self.fail("NotAllowedError", "not confirmed"), nil); return }
+                guard granted, still() else { reply(self.fail("NotAllowedError", "not confirmed"), nil); return }
                 let key = P256.Signing.PrivateKey()
                 var idBytes = Data(count: 32)
                 let rc = idBytes.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
@@ -183,16 +221,17 @@ final class PasskeyProvider: NSObject, WKScriptMessageHandlerWithReply {
                 guard PasskeyStore.save(rec) else { reply(self.fail("UnknownError", "could not save the passkey to the keychain"), nil); return }
                 let auth = PasskeyCrypto.authData(rpId: rpId, signCount: 0, credentialId: idBytes, cose: cose)
                 let cd = PasskeyCrypto.clientData(type: "webauthn.create", challenge: challenge, origin: origin)
-                reply(["id": rec.id, "rawId": rec.id, "clientDataJSON": PKB64.enc(cd),
+                let out: [String: Any] = ["id": rec.id, "rawId": rec.id, "clientDataJSON": PKB64.enc(cd),
                        "attestationObject": PKB64.enc(PasskeyCrypto.attestationObject(authData: auth)),
-                       "authData": PKB64.enc(auth), "publicKey": PKB64.enc(key.publicKey.derRepresentation), "publicKeyAlg": -7], nil)
+                       "authData": PKB64.enc(auth), "publicKey": PKB64.enc(key.publicKey.derRepresentation), "publicKeyAlg": -7]
+                reply(out, nil)
             }
         }
     }
 
     // MARK: get
 
-    private func get(_ pk: [String: Any], origin: String, host: String, challenge: String, window: NSWindow?, reply: @escaping (Any?, String?) -> Void) {
+    private func get(_ pk: [String: Any], origin: String, host: String, challenge: String, window: NSWindow?, still: @escaping () -> Bool, reply: @escaping (Any?, String?) -> Void) {
         let rpId = ((pk["rpId"] as? String) ?? host).lowercased()
         guard validRP(rpId, host: host) else { reply(fail("SecurityError", "the relying party id does not match this site"), nil); return }
         let allow = ((pk["allowCredentials"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
@@ -208,14 +247,16 @@ final class PasskeyProvider: NSObject, WKScriptMessageHandlerWithReply {
                 choices: cands.count > 1 ? labels : nil) { [weak self] ok, index in
             guard let self = self else { return }
             guard ok, cands.indices.contains(index) else { reply(self.fail("NotAllowedError", "cancelled"), nil); return }
-            var rec = cands[index]
+            let chosen = cands[index].id
             self.ownerCheck(reason: L("passkey.use_title", ["host": rpId])) { granted in
-                guard granted, let raw = PKB64.dec(rec.key), let idBytes = PKB64.dec(rec.id) else { reply(self.fail("NotAllowedError", "not confirmed"), nil); return }
+                // Re-read just before signing so the counter never goes backwards, and fail if it cannot be saved.
+                guard granted, still(), var rec = PasskeyStore.forRP(rpId).first(where: { $0.id == chosen }),
+                      let raw = PKB64.dec(rec.key), let idBytes = PKB64.dec(rec.id) else { reply(self.fail("NotAllowedError", "not confirmed"), nil); return }
                 rec.signCount &+= 1
                 let auth = PasskeyCrypto.authData(rpId: rpId, signCount: rec.signCount, credentialId: nil, cose: nil)
                 let cd = PasskeyCrypto.clientData(type: "webauthn.get", challenge: challenge, origin: origin)
                 guard let sig = PasskeyCrypto.sign(key: raw, authData: auth, clientDataJSON: cd) else { reply(self.fail("UnknownError", "could not sign"), nil); return }
-                PasskeyStore.save(rec)
+                guard PasskeyStore.save(rec) else { reply(self.fail("UnknownError", "could not update the passkey counter"), nil); return }
                 reply(["id": PKB64.enc(idBytes), "rawId": PKB64.enc(idBytes), "clientDataJSON": PKB64.enc(cd), "authenticatorData": PKB64.enc(auth),
                        "signature": PKB64.enc(sig), "userHandle": rec.userHandle], nil)
             }
