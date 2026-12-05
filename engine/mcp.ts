@@ -2,6 +2,7 @@
 // Tools: fetch_page, search, open_in_browser, browser_stats, plus list_tabs, get_dom_outline, query_selector, click, fill_form,
 // wait_for, get_console_and_network, assert_text_or_state, accessibility_snapshot (control.ts: drive the real page in the app).
 import { MAX_BODY, readPage, readRendered, renderReachable, RenderUnavailable, toMarkdown, type Read } from "./reader"
+import { guardUrl } from "./netguard"
 import { controlTools, isControlTool, callControl } from "./control"
 import { homedir } from "os"
 import { readFileSync } from "fs"
@@ -32,11 +33,12 @@ async function fetchMd(u: string, js: unknown = "auto") {
   let url: URL
   try { url = new URL(u) } catch { throw new Error("url must start with http(s)://") }
   if (!/^https?:$/.test(url.protocol)) throw new Error("url must start with http(s)://")
+  await guardUrl(url)   // agent-chosen URL: no localhost, private or metadata hosts (BROWSER_ALLOW_PRIVATE_FETCH=1 turns it off)
   let r: Read, note = ""
   if (mode === true) {
     try { r = await read.rendered(url, {}) } catch (e) { if (e instanceof RenderUnavailable) throw new Error("js:true needs Agent Control, which is not available: " + NO_JS); throw e }
   } else {
-    r = await read.page(url, { rewriteLinks: false })
+    r = await read.page(url, { rewriteLinks: false, guard: true })
     if (mode === "auto" && r.textLen < 800 && read.reachable()) {
       try { r = await read.rendered(url, {}) }
       catch (e) { if (!(e instanceof RenderUnavailable)) note = "> Note: rendering with JavaScript failed (" + String(e).slice(0, 120) + "); showing the static result.\n\n" }
