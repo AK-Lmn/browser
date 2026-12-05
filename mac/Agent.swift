@@ -16,7 +16,7 @@ struct Harness {
         default: return "\(bin) --model \(model)"
         }
     }
-    // BANNED FOREVER: Gemini CLI (people got their accounts banned). Never add it back, not here, not in the palette, not in docs.
+    // Gemini CLI is deliberately not offered. Do not add it here, in the palette or in docs without a review.
     static let all: [Harness] = [
         Harness(id: "claude", name: "Claude Code", bin: "claude", models: ["opus", "sonnet", "haiku"], installHint: "npm i -g @anthropic-ai/claude-code"),
         Harness(id: "codex", name: "Codex", bin: "codex", models: ["gpt-5", "gpt-5-codex", "o3"], installHint: "npm i -g @openai/codex"),
