@@ -68,8 +68,8 @@ export type Resolver = (host: string) => Promise<string[]>
 const dnsAll: Resolver = async h => (await lookup(h, { all: true })).map(a => a.address)
 
 /** Throws a clear error when the URL's host is, or resolves to, a non-public address. Call before every request and on every redirect hop. */
-export async function guardUrl(url: URL, resolve: Resolver = dnsAll): Promise<void> {
-  if (process.env[GUARD_OFF] === "1") return
+export async function guardUrl(url: URL, resolve: Resolver = dnsAll): Promise<string | undefined> {
+  if (process.env[GUARD_OFF] === "1") return undefined
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "")
   const refuse = (what: string) => new Error(`refusing to fetch ${url.href}: ${what}.${hint}`)
   if (/(^|\.)(local|internal|localhost)$/.test(host)) throw refuse(`host name ${host} is local or internal`)
@@ -77,4 +77,13 @@ export async function guardUrl(url: URL, resolve: Resolver = dnsAll): Promise<vo
   let addrs: string[]   // dns lookup of an IP literal returns the literal itself, so one path covers both
   try { addrs = await resolve(host) } catch (e) { throw new Error(`cannot resolve ${host}: ${String(e).slice(0, 120)}`) }
   for (const a of addrs) { const r = classify(a); if (r) throw refuse(literal ? `${a} is a ${r}` : `${host} resolves to ${a}, a ${r}`) }
+  return literal ? undefined : addrs[0]   // the checked address: connect to this one, so a second DNS answer (rebinding) cannot swap it
+}
+
+/** Request target that connects to the already-checked IP while keeping the real host for Host and TLS name checks. */
+export function pinned(url: URL, ip: string | undefined): { url: URL; headers: Record<string, string>; tls?: { serverName: string } } {
+  if (!ip) return { url, headers: {} }
+  const u = new URL(url.href)
+  u.hostname = ip.includes(":") ? `[${ip}]` : ip
+  return { url: u, headers: { host: url.host }, tls: url.protocol === "https:" ? { serverName: url.hostname } : undefined }
 }

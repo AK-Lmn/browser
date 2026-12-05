@@ -1,5 +1,5 @@
 import { existsSync } from "fs"
-import { guardUrl, type Resolver } from "./netguard"
+import { guardUrl, pinned, type Resolver } from "./netguard"
 import { controlSock, OFF, rpc, need, callControl } from "./control"
 // Shared by engine.ts (browser) and mcp.ts: fetch a page, strip it down, count readable text.
 export const KEEP = new Set(["href", "src", "alt"])
@@ -53,23 +53,27 @@ export function decodeHtml(buf: ArrayBuffer, contentType: string): string {
 export async function readPage(base: URL, opts: { rewriteLinks: boolean; guard?: boolean; resolve?: Resolver }): Promise<Read> {
   const init = { headers: { "user-agent": "browser-bun-engine/0.1", accept: "text/html" }, signal: AbortSignal.timeout(15000) }
   let up: Response
+  let lastUrl = base
   if (!opts.guard) up = await fetch(base, { ...init, redirect: "follow" })
   else {   // MCP path: check the host before the request and on every redirect hop (max 5)
     let u = base
     for (let hop = 0; ; hop++) {
-      try { await guardUrl(u, opts.resolve) } catch (e) { throw hop ? new Error("redirect blocked: " + (e as Error).message) : e }
-      up = await fetch(u, { ...init, redirect: "manual" })
+      let ip: string | undefined
+      try { ip = await guardUrl(u, opts.resolve) } catch (e) { throw hop ? new Error("redirect blocked: " + (e as Error).message) : e }
+      const p = pinned(u, ip)   // connect to the address that was just checked (no second DNS lookup)
+      up = await fetch(p.url, { ...init, headers: { ...init.headers, ...p.headers }, tls: p.tls, redirect: "manual" } as RequestInit)
       const loc = up.status >= 300 && up.status < 400 ? up.headers.get("location") : null
       if (!loc) break
       if (hop >= 5) throw new Error("too many redirects (max 5)")
       await up.body?.cancel().catch(() => {})
       u = new URL(loc, u)
+      lastUrl = u
       if (!/^https?:$/.test(u.protocol)) throw new Error("redirect to a non-http(s) URL refused")
     }
   }
   const ct = up.headers.get("content-type") ?? ""
   if (!ct.includes("html")) throw new Error("Not an HTML page (" + (ct || "unknown type") + ")")
-  const finalUrl = new URL(up.url || base.href)
+  const finalUrl = opts.guard ? lastUrl : new URL(up.url || base.href)
   const { bytes, truncated } = await capped(up.body)
   const html = decodeHtml(await bytes.arrayBuffer(), ct)
   return { ...(await strip(html, finalUrl, opts)), finalUrl, status: up.status, truncated }
