@@ -198,7 +198,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: launch / UI
-    func applicationDidFinishLaunching(_ n: Notification) { startWindow(); AgentControl.shared.startIfRequested() }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        startWindow(); AgentControl.shared.startIfRequested()
+        // After the first paint: load the terminal page and start its shell, so New Agent does not wait for WebKit, xterm.js, bun or the login shell.
+        DispatchQueue.main.async { [weak self] in self?.term.warm() }
+    }
     /// Builds the window. The main window and each private window run this same setup.
     func startWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),

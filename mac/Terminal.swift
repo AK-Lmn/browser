@@ -52,6 +52,10 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     /// A line to type into a fresh shell once the page reports ready (see typeWhenReady).
     var whenReady: String?
     var pending = Data()
+    /// Page JavaScript (shell output) produced before the page reports ready; run in order once it does (see runJS).
+    var queuedJS: [String] = []
+    /// The terminal page loads once per app run; later shells reuse it (see loadPage).
+    var pageLoaded = false
     let pageURL: URL
     /// Shown in place of the shell when Bun is missing or the shell cannot start. Selectable, so the install command can be copied.
     let problem = NSTextField(wrappingLabelWithString: "")
@@ -199,16 +203,34 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         p.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
             self?.proc = nil; self?.stdin = nil
             let msg = (try? String(data: JSONSerialization.data(withJSONObject: [L("term.stopped")]), encoding: .utf8)).flatMap { $0 }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
-            self?.web.evaluateJavaScript("window.__term && window.__term.exit(\(msg))")
+            self?.runJS("window.__term && window.__term.exit(\(msg))")
         } }
         do { try p.run(); proc = p } catch {
             outP.fileHandleForReading.readabilityHandler = nil
+            stdin = nil
             showProblem(L("term.failed", ["error": error.localizedDescription])); return false
         }
         showShell()
-        pageReady = false
-        web.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
+        loadPage()
+        flushWhenReady()   // the line typed for a new shell goes to the pty now; the shell echoes and runs it when it starts
         return true
+    }
+
+    /// Startup: starts the shell engine and loads the page before the first New Agent or cmd+J, so neither waits for them.
+    /// Does nothing without Bun (the pane then shows its reason when opened).
+    func warm() {
+        guard proc == nil, TerminalPane.bunPath() != nil else { return }
+        launch()
+    }
+    /// Loads the terminal page once: the WebKit content process and xterm.js. Later launches reuse the loaded page.
+    func loadPage() {
+        guard !pageLoaded else { return }
+        pageLoaded = true
+        web.loadFileURL(pageURL, allowingReadAccessTo: pageURL.deletingLastPathComponent())
+    }
+    /// Runs page JavaScript now, or queues it until the page reports ready (a warmed shell can print before the page is up).
+    func runJS(_ js: String) {
+        if pageReady { web.evaluateJavaScript(js) } else { queuedJS.append(js) }
     }
 
     /// Bun runs the shell. Looked for where the agent launcher looks (PATH and the usual install folders). nil when there is none.
@@ -240,10 +262,10 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
             let line = pending.subdata(in: pending.startIndex..<i); pending.removeSubrange(pending.startIndex...i)
             guard let m = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let t = m["t"] as? String else { continue }
             if t == "out", let b = m["d"] as? String, b.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+/=".contains($0)) }) {
-                web.evaluateJavaScript("window.__term&&window.__term.out('\(b)')")
+                runJS("window.__term&&window.__term.out('\(b)')")
             } else if t == "exit" {
                 let c = (m["code"] as? Int) ?? 0
-                web.evaluateJavaScript("window.__term&&window.__term.exit(\(c))")
+                runJS("window.__term&&window.__term.exit(\(c))")
             }
         }
     }
@@ -261,7 +283,11 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         case "in": if let d = b["d"] as? String, d.count < 262144 { send(["t": "in", "d": d]) }
         case "resize": if let c = b["cols"] as? Int, let r = b["rows"] as? Int { send(["t": "resize", "cols": c, "rows": r]) }
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { app?.addTab(url: u) }
-        case "ready": pageReady = true; flushWhenReady(); if shown { focus() }
+        case "ready":
+            pageReady = true
+            let queued = queuedJS; queuedJS = []
+            queued.forEach { web.evaluateJavaScript($0) }
+            flushWhenReady(); if shown { focus() }
         default: break
         }
     }
