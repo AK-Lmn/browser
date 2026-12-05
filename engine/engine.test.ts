@@ -20,6 +20,20 @@ test("engine refuses foreign Host, Origin and cross-site requests but serves the
   expect((await fetch(u, { headers: { "sec-fetch-site": "none" } })).status).toBe(400);
   p.kill();
 });
+test("a bad or non-http address gets a readable page that says what to type", async () => {
+  const p = await up();
+  const bad = await fetch(`http://127.0.0.1:${port}/?url=notaurl`);
+  const bt = await bad.text();
+  expect(bad.status).toBe(400);
+  expect(bad.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(bt).toContain("Cannot open page");
+  expect(bt).toContain("https://example.com");
+  expect(bt).not.toBe("bad url");
+  const ftp = await (await fetch(`http://127.0.0.1:${port}/?url=ftp://x`)).text();
+  expect(ftp).toContain("only opens http:// and https://");
+  expect(ftp).not.toBe("http(s) only");
+  p.kill();
+});
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
   const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
