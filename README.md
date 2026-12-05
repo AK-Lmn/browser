@@ -19,10 +19,12 @@ To check the reader on your machine, run `bun engine/engine.ts`. A good run prin
 bun engine on http://127.0.0.1:7777
 ```
 
-**English** · [Quick start](#quick-start) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Feedback](https://github.com/flisk-sh/browser/issues)
+**English** · [Quick start](#quick-start) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Feedback](https://github.com/flisk-sh/browser/issues) · [Discord](https://discord.gg/qMu5Xn8Kaq) · [Sponsor](https://github.com/sponsors/flisk-sh)
 
 <!-- SHIELD GROUP -->
 
+[![Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=flat-square)](https://discord.gg/qMu5Xn8Kaq)
+[![Sponsor](https://img.shields.io/badge/sponsor-flisk--sh-ea4aaa?labelColor=black&logo=githubsponsors&logoColor=white&style=flat-square)](https://github.com/sponsors/flisk-sh)
 [![Last commit](https://img.shields.io/github/last-commit/flisk-sh/browser?color=ff7a3d&labelColor=black&style=flat-square)](https://github.com/flisk-sh/browser/commits)
 [![Stars](https://img.shields.io/github/stars/flisk-sh/browser?color=ffcb47&labelColor=black&style=flat-square)](https://github.com/flisk-sh/browser/stargazers)
 [![Forks](https://img.shields.io/github/forks/flisk-sh/browser?color=8ae8ff&labelColor=black&style=flat-square)](https://github.com/flisk-sh/browser/network/members)
@@ -58,6 +60,7 @@ bun engine on http://127.0.0.1:7777
 - [🛠 Troubleshooting](#-troubleshooting)
 - [🗺 Roadmap](#-roadmap)
 - [🤝 Contributing](#-contributing)
+- [❤️ Sponsor](#️-sponsor)
 - [📝 License](#-license)
 
 <br/>
@@ -130,6 +133,10 @@ Page tools need Agent Control, which is off by default. Turn it on in **Tools > 
 - ad hoc code-signs the app with no entitlements. Signing with a Developer ID and the passkey entitlement is covered in [Passkeys and profiles](#passkeys-and-profiles-mac-app).
 
 The app finds `engine/` relative to its own executable path, so keep the build inside the checkout (`mac/build/` is what `build.sh` writes).
+
+| [![Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/qMu5Xn8Kaq) | Join the Flisk Discord to ask a question, get help picking a task, or talk to other people running Flisk. |
+| :--- | :--- |
+| [![Sponsor](https://img.shields.io/badge/sponsor-flisk--sh-ea4aaa?labelColor=black&logo=githubsponsors&logoColor=white&style=for-the-badge)](https://github.com/sponsors/flisk-sh) | Sponsors pay for the work behind Flisk: releases, the demo that must always run, and answers to your issues. |
 
 > [!IMPORTANT]
 >
@@ -374,6 +381,18 @@ Run the tests with `bun test`. CI runs them on every push and pull request. Cont
 <a href="https://github.com/flisk-sh/browser/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=flisk-sh/browser">
 </a>
+
+<div align="right">
+
+[![][back-to-top]](#readme-top)
+
+</div>
+
+## ❤️ Sponsor
+
+Sponsors pay for the work behind Flisk: releases, the demo that must always run, and answers to your issues. Sponsoring goes to the flisk-sh organization, and this repository shows the same Sponsor button on GitHub.
+
+[![Sponsor flisk-sh on GitHub](https://img.shields.io/badge/sponsor-flisk--sh%20on%20GitHub-ea4aaa?labelColor=black&logo=githubsponsors&logoColor=white&style=for-the-badge)](https://github.com/sponsors/flisk-sh) [![Join the Flisk Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/qMu5Xn8Kaq)
 
 <div align="right">
 
