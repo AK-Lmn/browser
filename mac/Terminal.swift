@@ -230,7 +230,7 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     }
     /// Runs page JavaScript now, or queues it until the page reports ready (a warmed shell can print before the page is up).
     func runJS(_ js: String) {
-        if pageReady { web.evaluateJavaScript(js) } else { queuedJS.append(js) }
+        if pageReady { web.evaluateJavaScript(js) } else { queuedJS.append(js); if queuedJS.count > 5000 { queuedJS.removeFirst(1000) } }   // bounded: a page that never reports ready must not grow this forever
     }
 
     /// Bun runs the shell. Looked for where the agent launcher looks (PATH and the usual install folders). nil when there is none.
