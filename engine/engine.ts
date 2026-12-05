@@ -17,15 +17,16 @@ Bun.serve({
   port,
   hostname: "127.0.0.1",
   async fetch(req) {
-    if (foreign(req)) return R("forbidden", { status: 403 })
+    if (foreign(req)) return R("Refused: this reader only answers the browser app on this computer. Requests from another site or host are not served.", { status: 403 })
     const t0 = performance.now()
     const target = new URL(req.url).searchParams.get("url")
     if (!target) return R("This is the browser reader. Ask it for a page with ?url=, for example /?url=https://example.com", { status: 400 })
-    let base: URL
-    try { base = new URL(target) } catch { return R("bad url", { status: 400 }) }
-    if (!/^https?:$/.test(base.protocol)) return R("http(s) only", { status: 400 })
-    const fail = (msg: string, status: number) => R(`<!doctype html><meta charset=utf-8>${STYLE}<h1>Cannot open page</h1><p>${esc(msg)}</p><p><a href="${esc(base.href)}">${esc(base.href)}</a></p>`,
+    const page = (msg: string, status: number, href?: string) => R(`<!doctype html><meta charset=utf-8>${STYLE}<h1>Cannot open page</h1><p>${esc(msg)}</p>${href ? `<p><a href="${esc(href)}">${esc(href)}</a></p>` : ""}`,
       { status, headers: { "content-type": "text/html; charset=utf-8", "x-engine-fallback": "error" } })
+    let base: URL
+    try { base = new URL(target) } catch { return page("That is not a web address. Give the whole address, starting with https://, for example /?url=https://example.com", 400) }
+    if (!/^https?:$/.test(base.protocol)) return page(`The reader only opens http:// and https:// addresses, not ${base.protocol.replace(/:$/, "")}://. Use a web address instead.`, 400)
+    const fail = (msg: string, status: number) => page(msg, status, base.href)
     try {
       const r = await readPage(base, { rewriteLinks: true })
       const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8", "x-engine-ms": (performance.now() - t0).toFixed(0), "x-text-len": String(r.textLen), "x-scripts": String(r.scripts) }

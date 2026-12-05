@@ -27,7 +27,8 @@ tools.push(...controlTools)
 
 const NO_JS = "call enable_agent_control (the user must allow Agent Control in the browser app), then retry with js:true"
 
-async function fetchMd(u: string, js: unknown = "auto") {
+async function fetchMd(u: string | undefined, js: unknown = "auto") {
+  if (!u) throw new Error("url is missing. Pass the page address, for example {\"url\": \"https://example.com\"}")
   const read = { page: readPage, rendered: readRendered, reachable: renderReachable }
   const mode = js === true || js === "true" ? true : js === false || js === "false" ? false : "auto"
   let url: URL
@@ -56,8 +57,8 @@ async function fetchMd(u: string, js: unknown = "auto") {
 
 async function call(name: string, a: any): Promise<string | { text: string; image: { data: string; mimeType: string } }> {
   if (isControlTool(name)) return callControl(name, a)
-  if (name === "fetch_page") return fetchMd(String(a.url), a.js)
-  if (name === "search") return fetchMd(SEARCH + encodeURIComponent(String(a.query)), a.js)
+  if (name === "fetch_page") return fetchMd(a.url == null ? undefined : String(a.url), a.js)
+  if (name === "search") { if (!a.query) throw new Error("query is missing. Pass the words to search for, for example {\"query\": \"reader mode\"}"); return fetchMd(SEARCH + encodeURIComponent(String(a.query)), a.js) }
   if (name === "open_in_browser") {
     const u = a.url ? String(a.url) : SEARCH + encodeURIComponent(String(a.query ?? ""))
     if (!/^https?:\/\//.test(u)) throw new Error("url must start with http(s)://")

@@ -14,10 +14,26 @@ test("engine refuses foreign Host, Origin and cross-site requests but serves the
   const root = await fetch(`http://127.0.0.1:${port}/`);                             // a first visit to the root explains itself
   expect(root.status).toBe(400);
   expect(await root.text()).toContain("This is the browser reader");
-  expect((await fetch(u, { headers: { host: "evil.example" } })).status).toBe(403);
+  const refused = await fetch(u, { headers: { host: "evil.example" } });
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).toContain("only answers the browser app");
   expect((await fetch(u, { headers: { origin: "https://evil.example" } })).status).toBe(403);
   expect((await fetch(u, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
   expect((await fetch(u, { headers: { "sec-fetch-site": "none" } })).status).toBe(400);
+  p.kill();
+});
+test("a bad or non-http address gets a readable page that says what to type", async () => {
+  const p = await up();
+  const bad = await fetch(`http://127.0.0.1:${port}/?url=notaurl`);
+  const bt = await bad.text();
+  expect(bad.status).toBe(400);
+  expect(bad.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(bt).toContain("Cannot open page");
+  expect(bt).toContain("https://example.com");
+  expect(bt).not.toBe("bad url");
+  const ftp = await (await fetch(`http://127.0.0.1:${port}/?url=ftp://x`)).text();
+  expect(ftp).toContain("only opens http:// and https://");
+  expect(ftp).not.toBe("http(s) only");
   p.kill();
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
