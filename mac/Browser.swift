@@ -766,7 +766,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         splitTab = nil
         if tab.device.on { applyDevice() } else { tab.web.customUserAgent = nil; arrangeSplit() }
         bar.stringValue = tab.shown
-        reloadSidebar()
+        syncSidebarSelection()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
         if let u = tab.pending {
             tab.pending = nil
@@ -820,12 +820,43 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if navShown { rows.append(contentsOf: NavKind.allCases.map { .nav($0) }) }
         for t in v where t.folder == nil || !folders.contains(where: { $0.id == t.folder }) { rows.append(.tab(t, false)) }
     }
+    /// Full rebuild: used when titles, favicons, folders, pins or the row list change.
     func reloadSidebar() {
         guard tabs.indices.contains(cur), curSpace != nil else { return }
         rebuildRows(); table.reloadData()
         let me = tabs[cur]
         if let r = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false }) { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
         else { table.deselectAll(nil) }
+        updateSidebarHeader(current: me)
+    }
+    /// Called on every tab switch. A full reloadData here rebuilt every visible row view on each switch, so when the row
+    /// list is unchanged only the previously highlighted and newly highlighted rows are reloaded.
+    func syncSidebarSelection() {
+        guard tabs.indices.contains(cur), curSpace != nil else { return }
+        let before = rows, prev = table.selectedRow
+        rebuildRows()
+        let sameShape = !before.isEmpty && before.count == rows.count && zip(before, rows).allSatisfy { sameRow($0, $1) }
+        guard sameShape else { reloadSidebar(); return }
+        let me = tabs[cur]
+        let now = rows.firstIndex(where: { if case .tab(let t, _) = $0 { return t === me }; return false })
+        var dirty = IndexSet()
+        if prev >= 0 && prev < rows.count { dirty.insert(prev) }
+        if let r = now { dirty.insert(r) }
+        if !dirty.isEmpty { table.reloadData(forRowIndexes: dirty, columnIndexes: IndexSet(integer: 0)) }
+        if let r = now { table.selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
+        else { table.deselectAll(nil) }
+        updateSidebarHeader(current: me)
+    }
+    private func sameRow(_ a: Row, _ b: Row) -> Bool {
+        switch (a, b) {
+        case (.folder(let x), .folder(let y)): return x === y
+        case (.tab(let x, let i), .tab(let y, let j)): return x === y && i == j
+        case (.newTab, .newTab): return true
+        case (.nav(let x), .nav(let y)): return x == y
+        default: return false
+        }
+    }
+    private func updateSidebarHeader(current me: Tab) {
         let pins = visible.filter { $0.pinned }
         gridH.constant = SB.gridHeight(pins.count)
         sep1.isHidden = pins.isEmpty; scrollTop.constant = pins.isEmpty ? -3 : 8
