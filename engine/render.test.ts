@@ -86,3 +86,18 @@ test("at most N renders at once, the rest queue and all finish", async () => {
   expect(rs.every(r => r.text.includes("rendered words"))).toBe(true)
   expect(peak).toBe(2); expect(open).toBe(0)
 })
+
+import { readRendered } from "./reader"
+test("guarded render refuses a page that ended on a private host", async () => {
+  const prev = { s: process.env.BROWSER_CONTROL_SOCK, g: process.env.BROWSER_ALLOW_PRIVATE_FETCH }
+  process.env.BROWSER_CONTROL_SOCK = sock; delete process.env.BROWSER_ALLOW_PRIVATE_FETCH
+  try {
+    // fake app reports final url http://final.test/x; resolver maps it to the metadata address
+    await expect(readRendered(new URL("http://a.test/"), { guard: true, resolve: async () => ["169.254.169.254"] })).rejects.toThrow(/redirect blocked/)
+    const ok = await readRendered(new URL("http://a.test/"), { guard: true, resolve: async () => ["93.184.216.34"] })
+    expect(ok.rendered).toBe(true)
+  } finally {
+    if (prev.s === undefined) delete process.env.BROWSER_CONTROL_SOCK; else process.env.BROWSER_CONTROL_SOCK = prev.s
+    if (prev.g !== undefined) process.env.BROWSER_ALLOW_PRIVATE_FETCH = prev.g
+  }
+})

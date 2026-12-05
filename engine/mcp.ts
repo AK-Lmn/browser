@@ -37,11 +37,11 @@ async function fetchMd(u: string | undefined, js: unknown = "auto") {
   await guardUrl(url)   // agent-chosen URL: no localhost, private or metadata hosts (BROWSER_ALLOW_PRIVATE_FETCH=1 turns it off)
   let r: Read, note = ""
   if (mode === true) {
-    try { r = await read.rendered(url, {}) } catch (e) { if (e instanceof RenderUnavailable) throw new Error("js:true needs Agent Control, which is not available: " + NO_JS); throw e }
+    try { r = await read.rendered(url, { guard: true }) } catch (e) { if (e instanceof RenderUnavailable) throw new Error("js:true needs Agent Control, which is not available: " + NO_JS); throw e }
   } else {
     r = await read.page(url, { rewriteLinks: false, guard: true })
     if (mode === "auto" && r.textLen < 800 && read.reachable()) {
-      try { r = await read.rendered(url, {}) }
+      try { r = await read.rendered(url, { guard: true }) }
       catch (e) { if (!(e instanceof RenderUnavailable)) note = "> Note: rendering with JavaScript failed (" + String(e).slice(0, 120) + "); showing the static result.\n\n" }
     }
   }

@@ -95,7 +95,7 @@ async function slot<T>(f: () => Promise<T>): Promise<T> {
   try { return await f() } finally { const next = queue.shift(); if (next) next(); else active-- }
 }
 
-export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; timeoutMs?: number } = {}): Promise<Read> {
+export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; timeoutMs?: number; guard?: boolean; resolve?: Resolver } = {}): Promise<Read> {
   if (!/^https?:$/.test(base.protocol)) throw new Error("url must start with http(s)://")
   if (!renderReachable()) throw new RenderUnavailable(OFF)   // never launch the app from here: the user has not asked for JS mode yet
   const timeoutMs = opts.timeoutMs ?? (Number(process.env.BROWSER_RENDER_TIMEOUT_MS) || 8000)
@@ -114,6 +114,11 @@ export async function readRendered(base: URL, opts: { rewriteLinks?: boolean; ti
       const o = typeof v === "string" ? JSON.parse(v) : v
       let finalUrl = base
       try { finalUrl = new URL(o.url) } catch {}
+      // The WebView follows redirects itself, so the engine cannot stop the hop. It can refuse to hand the page back when it ended on a non-public host.
+      if (opts.guard) {
+        if (!/^https?:$/.test(finalUrl.protocol)) throw new Error("redirect blocked: page ended on a non-http(s) URL")
+        try { await guardUrl(finalUrl, opts.resolve) } catch (e) { throw new Error("redirect blocked: " + (e as Error).message) }
+      }
       return { ...(await strip(String(o.html), finalUrl, { rewriteLinks: !!opts.rewriteLinks })), finalUrl, status: 200, rendered: true }
     } finally {
       if (tab) await rpc({ op: "close_tab", tab }, 5000).catch(() => {})
