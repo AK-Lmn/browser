@@ -6,7 +6,7 @@ Please report security problems privately. Do not open a public issue or pull re
 
 Use GitHub private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. Describe the problem, the steps to reproduce it, the affected files or version, and the impact you expect. The maintainers can discuss the report and a fix with you in that private thread.
 
-There is no release yet (`package.json` is `0.0.0`), so only the current `main` branch is supported.
+There is no release yet (`package.json` is `0.0.0`), so only the current default branch (`initial`) is supported.
 
 ## Security model
 
