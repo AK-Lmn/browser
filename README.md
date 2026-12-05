@@ -105,7 +105,7 @@ Security notes:
 - Child env drops `TERM_TOKEN`, `BENCH`, `BROWSER_DEMO`. `term.ts` never logs keystrokes or output. The shell runs as you with your normal permissions: that is the point of a terminal.
 - Tests: `bun test engine/term.test.ts` (shell runs, env scrubbed, exits on stdin EOF).
 
-Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; copied from a local project that pins @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, not downloaded from a CDN). Re-vendor manually to update.
+Vendored third-party code: xterm.js and its fit addon in `engine/vendor/xterm/` (MIT, license and SHA256SUMS next to them; pinned at @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, checked in and verified by SHA256SUMS, never loaded from a CDN). Re-vendor manually to update.
 
 ## Parallel engine (Bun preview + WebKit)
 
