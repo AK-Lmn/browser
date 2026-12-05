@@ -13,4 +13,4 @@ webkit = plain WebKit, webkit+block = with tracker blocking, bun = Bun reader (H
 | https://www.bbc.com/news | 447 | 345 | 270 |
 | https://edition.cnn.com/ | 1779 | 1607 | 412 |
 | https://www.theverge.com/ | 1397 | 540 | 786 |
-| **average** | 873 | 681 | 553 |
+| **average** | 873 | 682 | 553 |
