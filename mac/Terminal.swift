@@ -44,6 +44,8 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     var proc: Process?
     var stdin: FileHandle?
     var pageReady = false
+    /// A line to type into a fresh shell once the page reports ready (see typeWhenReady).
+    var whenReady: String?
     var pending = Data()
     let pageURL: URL
     /// Shown in place of the shell when Bun is missing or the shell cannot start. Selectable, so the install command can be copied.
@@ -123,7 +125,8 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         else { hide() }
     }
     func show() {
-        if proc == nil { launch() }
+        // The shell starts on the next turn, so the pane is laid out and animated before the process spawn and page load.
+        if proc == nil { DispatchQueue.main.async { [weak self] in if let s = self, s.proc == nil { s.launch() } } }
         shown = true; isHidden = false
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.18; c.allowsImplicitAnimation = true
@@ -204,9 +207,23 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     /// Bun runs the shell. Looked for where the agent launcher looks (PATH and the usual install folders). nil when there is none.
+    /// The last hit is cached; a cached path that has gone is searched again.
+    static var bunFound: String?
     static func bunPath() -> String? {
         if testNoBun { return nil }
-        return Harness.searchDirs.map { $0 + "/bun" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        if let b = bunFound, FileManager.default.isExecutableFile(atPath: b) { return b }
+        bunFound = Harness.searchDirs.map { $0 + "/bun" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return bunFound
+    }
+    /// Types a line into the shell when the page reports ready. A 3s fallback types it anyway, so it never waits forever.
+    func typeWhenReady(_ s: String) {
+        whenReady = s
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.flushWhenReady() }
+    }
+    func flushWhenReady() {
+        guard let s = whenReady else { return }
+        whenReady = nil
+        send(["t": "in", "d": Data(s.utf8).base64EncodedString()])
     }
     func showProblem(_ text: String) { problem.stringValue = text; problem.isHidden = false; web.isHidden = true }
     func showShell() { problem.isHidden = true; web.isHidden = false }
@@ -239,7 +256,7 @@ final class TerminalPane: NSView, WKScriptMessageHandler, WKNavigationDelegate {
         case "in": if let d = b["d"] as? String, d.count < 262144 { send(["t": "in", "d": d]) }
         case "resize": if let c = b["cols"] as? Int, let r = b["rows"] as? Int { send(["t": "resize", "cols": c, "rows": r]) }
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { app?.addTab(url: u) }
-        case "ready": pageReady = true; if shown { focus() }
+        case "ready": pageReady = true; flushWhenReady(); if shown { focus() }
         default: break
         }
     }

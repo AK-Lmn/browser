@@ -26,13 +26,21 @@ struct Harness {
     ]
     static func named(_ id: String?) -> Harness? { all.first { $0.id == id } }
 
-    /// Folders a GUI app does not have on its PATH but a login shell does.
-    static var searchDirs: [String] {
+    /// Folders a GUI app does not have on its PATH but a login shell does. Computed once: PATH and home do not change while the app runs.
+    static let searchDirs: [String] = {
         let h = NSHomeDirectory()
         let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         return env + ["\(h)/.local/bin", "\(h)/.bun/bin", "\(h)/.claude/local", "\(h)/.cargo/bin", "\(h)/.npm-global/bin", "\(h)/go/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    }()
+    /// Where each harness was last found. Only hits are kept, so a miss is searched again; showAgentSettings clears this so a fresh install is seen.
+    static var foundAt: [String: String] = [:]
+    var installed: Bool {
+        if let p = Harness.foundAt[id], FileManager.default.isExecutableFile(atPath: p) { return true }
+        let name = bin
+        guard let dir = Harness.searchDirs.first(where: { FileManager.default.isExecutableFile(atPath: $0 + "/" + name) }) else { return false }
+        Harness.foundAt[id] = dir + "/" + name
+        return true
     }
-    var installed: Bool { Harness.searchDirs.contains { FileManager.default.isExecutableFile(atPath: $0 + "/" + bin) } }
 }
 
 enum AgentPrefs {
@@ -54,6 +62,7 @@ extension App {
     }
     @objc func showAgentSettings() {
         guard let root = window.contentView else { return }
+        Harness.foundAt.removeAll()   // a harness installed since the last look is noticed here
         if let t = TipModal.current { t.dismiss(animated: false) }
         AgentChooser.show(in: root) { [weak self] h, m in self?.runAgent(h, model: m) }
     }
@@ -68,11 +77,16 @@ extension App {
         let fresh = term.proc == nil
         if !visibleTerminal { setPane(.terminal, on: true) }
         term.setVisible(true)
-        if term.proc == nil { term.launch() }
         // Ctrl-U clears anything half typed on the prompt, then the command and Return go in as keystrokes.
         let line = "\u{15}" + h.command(model: model) + "\n"
-        let b64 = Data(line.utf8).base64EncodedString()
-        DispatchQueue.main.asyncAfter(deadline: .now() + (fresh ? 0.6 : 0.1)) { [weak self] in self?.term.send(["t": "in", "d": b64]) }
+        if fresh {
+            // A new shell: the line is typed once the terminal page reports ready (or after its 3s fallback). The shell starts on the next turn, so the pane paints first.
+            term.typeWhenReady(line)
+            DispatchQueue.main.async { [weak self] in if let t = self?.term, t.proc == nil { t.launch() } }
+        } else {
+            let b64 = Data(line.utf8).base64EncodedString()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.term.send(["t": "in", "d": b64]) }
+        }
     }
     @objc func menuAgentSettings(_ s: Any?) { showAgentSettings() }
     func agentMenu() -> NSMenu {
