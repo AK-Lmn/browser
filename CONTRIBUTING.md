@@ -53,4 +53,4 @@ Use the pull request template. Keep one change per pull request, and say in the 
 
 ## Licence
 
-The project does not yet declare a licence. Do not submit code you do not have the right to contribute.
+The project is released under the MIT licence (see LICENSE). By submitting a pull request you agree that your contribution is licensed under it. Do not submit code you do not have the right to contribute.
