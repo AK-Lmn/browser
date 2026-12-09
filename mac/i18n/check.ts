@@ -1,8 +1,9 @@
 // Validates the interface catalogs. Run: bun mac/i18n/check.ts   (build.sh runs it; errors fail the build, gaps only warn)
 import { readdirSync, readFileSync } from "fs"
 import { dirname, join } from "path"
+import { fileURLToPath } from "url"
 
-const dir = dirname(new URL(import.meta.url).pathname)
+const dir = dirname(fileURLToPath(import.meta.url))
 const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",")
 const read = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"))
 const en = read("en.json")
@@ -15,7 +16,8 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsW
   try { d = read(f) } catch (e) { console.error(`${f}: invalid JSON`); errors++; continue }
   const m = d._meta
   if (!m || !m.code) { skipped.push(f); continue }   // a draft without _meta.code: the app ignores it, so it is reported, not shipped as a language
-  if (!m || !m.code || !m.native || m.rtl === undefined || !m.tier) { console.error(`${f}: _meta needs code, name, native, rtl, tier`); errors++ }
+  const missingMeta = ["code", "name", "native", "rtl", "tier"].filter((k) => m[k] === undefined || m[k] === "")
+  if (missingMeta.length) { console.error(`${f}: _meta missing ${missingMeta.join(", ")}`); errors++ }
   if (m && m.code + ".json" !== f) { console.error(`${f}: _meta.code is ${m.code}`); errors++ }
   let have = 0
   for (const [k, v] of Object.entries(d)) {
