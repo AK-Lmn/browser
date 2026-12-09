@@ -87,6 +87,9 @@ final class AgentControl {
         chmod(path, 0o600)
         lock.lock(); listenFD = fd; generation += 1; let gen = generation; lock.unlock()
         AgentControl.install(in: app.config.userContentController)   // pages loaded from now on record console and network
+        DispatchQueue.main.async {   // an agent must not read a password that autofill already put in a page
+            for t in app.tabs { t.webIfLoaded?.evaluateJavaScript("document.querySelectorAll('input[type=password]').forEach(i => i.value = '')", completionHandler: nil) }
+        }
         DispatchQueue.global(qos: .utility).async { [weak self] in self?.acceptLoop(fd, gen) }
         DispatchQueue.main.async { [self] in startReaper() }
     }
@@ -107,6 +110,9 @@ final class AgentControl {
             u.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
             u.addUserScript(MobileShim.script())
             u.addUserScript(Passkeys.script())
+            u.addUserScript(Autofill.script())
+            // anything an agent planted in an open page (a listener on a password field) goes with the page
+            DispatchQueue.main.async { app.tabs.forEach { $0.webIfLoaded?.reload() } }
         }
     }
 
@@ -210,7 +216,7 @@ final class AgentControl {
         let op = o["op"] as? String ?? ""
         if ["tabs", "open", "open_tab"].contains(op) { return performCore(o, done) }
         let key: String
-        if ["app_state", "list_controls", "press_control", "menu", "select_pins", "click_pin"].contains(op) { key = "app" }
+        if ["app_state", "list_controls", "press_control", "menu", "select_pins", "click_pin", "click_row", "context_menu", "click_nav", "type_keys"].contains(op) { key = "app" }
         else {
             let (t, err) = resolveTab(app, o["tab"] as? String)
             guard let tab = t else { return done(fail(err ?? "no tab")) }

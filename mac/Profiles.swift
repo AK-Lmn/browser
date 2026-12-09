@@ -30,6 +30,10 @@ final class ProfileStore {
         return d
     }
     private var file: URL { base.appendingPathComponent("profiles.json") }
+    /// Where a profile keeps the public metadata of its passkeys. The Default profile keeps the original folder, like session.json.
+    func passkeyFile(_ p: Profile) -> URL {
+        p.isDefault ? base.appendingPathComponent("passkeys.json") : dir(p).appendingPathComponent("passkeys.json")
+    }
     func dir(_ p: Profile) -> URL {
         let d = base.appendingPathComponent("profiles").appendingPathComponent(p.id.uuidString)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -55,6 +59,7 @@ final class ProfileStore {
         profiles.removeAll { $0.id == p.id }
         if currentID == p.id { currentID = Profile.defaultID }
         persist()
+        Passkeys.forgetKeys(scope: p.id.uuidString, in: passkeyFile(p))   // the folder goes; the Keychain items must too
         try? FileManager.default.removeItem(at: dir(p))
         WKWebsiteDataStore.remove(forIdentifier: p.id) { _ in }
     }
@@ -151,7 +156,9 @@ extension App {
         c.userContentController.add(counter, name: TrackerCounter.name)
         c.userContentController.addUserScript(TrackerCounter.script(domains: App.trackerDomains))
         c.userContentController.addUserScript(MobileShim.script())
-        passkeys.install(in: c.userContentController, provider: !isPrivate)   // a private window keeps no passkeys
+        passkeys.install(in: c.userContentController, app: self, profile: p, privateMode: isPrivate)
+        Autofill.install(in: c.userContentController)
+        installExtensions(in: c)
         if !isPrivate && AgentControl.shared.isOn { AgentControl.install(in: c.userContentController) }   // never in a private window
         return c
     }
@@ -215,6 +222,8 @@ extension App {
         m.addItem(.separator())
         m.addItem(withTitle: L("profile.new"), action: #selector(newProfile), keyEquivalent: "").target = self
         m.addItem(withTitle: L("profile.sign_in_flisk"), action: #selector(signInWithFlisk), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("menu.import"), action: #selector(importFromBrowser), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("passwords.forget"), action: #selector(forgetPasswords), keyEquivalent: "").target = self
         let del = m.addItem(withTitle: L("profile.delete"), action: #selector(deleteProfile), keyEquivalent: ""); del.target = self
         del.isEnabled = !profile.isDefault
         return m

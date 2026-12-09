@@ -22,6 +22,7 @@ cat > build/browser.app/Contents/Info.plist <<P
 <dict><key>CFBundleURLName</key><string>si.flisk.browser.web</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array></dict></array>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>LSFileQuarantineEnabled</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>browser asks Dia for its tabs when you import from it.</string>
 </dict></plist>
 P
 # signing. Default is ad hoc, which is fine for running locally and carries NO entitlements, so sites outside this app's own
@@ -39,5 +40,7 @@ if [ "$SIGN_ID" != "-" ] && [ -n "$PROFILE" ] && [ -n "$TEAM_ID" ]; then
 fi
 if [ "$SIGN_ID" = "-" ]; then codesign --force --sign - "$APP"
 elif [ -f "$ENT" ]; then codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements "$ENT" "$APP"
-else codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"; fi
+else   # no passkey profile: still sign in the Apple events entitlement, which the Dia import needs
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/></dict></plist>' > build/events.entitlements
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements build/events.entitlements "$APP"; fi
 echo built mac/build/browser.app
