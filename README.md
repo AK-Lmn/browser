@@ -114,7 +114,7 @@ open build/browser.app
 
 `bun test` ends with `95 pass` and `0 fail`. To build from a checkout, run `cd mac`, then `sh build.sh`.
 
-To check the reader, run `bun engine/engine.ts`. A good run prints `bun engine on http://127.0.0.1:7777`, and opening `http://127.0.0.1:7777/?url=https://example.com` shows the stripped page. The CI workflow in `.github/workflows/ci.yml` runs `bun test`, starts the reader and runs `sh build.sh` on a fresh runner on every push and pull request.
+To check the reader, run `bun engine/engine.ts`. A good run prints `bun engine on http://127.0.0.1:7777`, and opening `http://127.0.0.1:7777/?url=https://example.com` shows the stripped page.
 
 To give an AI agent the MCP tools, add the server to Claude Code with an absolute path (or run `claude` in this repo, which reads `.mcp.json`):
 
@@ -423,7 +423,7 @@ The native engine is planned: a Rust core, a headless fetch CLI with `--dump htm
 
 ## 🤝 Contributing
 
-Run the tests with `bun test`. CI runs them on every push and pull request. Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Run the tests with `bun test`. Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <a href="https://github.com/flisk-sh/browser/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=flisk-sh/browser">
