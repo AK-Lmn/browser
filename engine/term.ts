@@ -25,7 +25,11 @@ function killShell() {
   try { process.kill(-pid, "SIGHUP"); } catch { try { proc.kill("SIGHUP"); } catch {} }
   setTimeout(() => { try { process.kill(-pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch {} } }, 1000).unref?.();
 }
-function quit() { killShell(); setTimeout(() => process.exit(0), 50); }
+function quit() {
+  const active = Boolean(proc && !dead);
+  killShell();
+  setTimeout(() => process.exit(0), active ? 1100 : 50);
+}
 
 function spawn() {
   dead = false;
