@@ -112,7 +112,7 @@ cd mac && sh build.sh        # build the app (macOS)
 open build/browser.app
 ```
 
-`bun test` ends with `95 pass` and `0 fail`. To build from a checkout, run `cd mac`, then `sh build.sh`.
+To build from a checkout, run `cd mac`, then `sh build.sh`.
 
 To check the reader, run `bun engine/engine.ts`. A good run prints `bun engine on http://127.0.0.1:7777`, and opening `http://127.0.0.1:7777/?url=https://example.com` shows the stripped page.
 

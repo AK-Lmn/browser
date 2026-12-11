@@ -5,7 +5,7 @@ import { join } from "path"
 // Hard-coded test counts in prose go stale on every new test. Docs must say `bun test` instead.
 const root = join(import.meta.dir, "..")
 const docs = ["README.md", "ROADMAP.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md", "mac/i18n/README.md"]
-const countPattern = /\b\d+\s+(?:engine\s+|unit\s+|Bun\s+|smoke\s+)?tests?\b/gi
+const countPattern = /\b\d+\s+(?:engine\s+|unit\s+|Bun\s+|smoke\s+)?(?:tests?|pass)\b/gi
 
 // Tool and catalog counts drift the same way: the tools are listed by tools/list, the catalogs by mac/i18n/.
 const drifting = [
