@@ -44,3 +44,17 @@ test("README tool reference matches MCP tools/list", async () => {
   const documented = Array.from(reference.matchAll(/^\| `([a-z_]+)` \|/gm), match => match[1])
   expect(documented.sort()).toEqual(reply.result.tools.map(tool => tool.name).sort())
 })
+
+test("README import section lists the browsers offered by the Mac app", () => {
+  const swift = readFileSync(join(root, "mac/Import.swift"), "utf8")
+  const cases = swift.split("enum BrowserImport: String, CaseIterable {")[1]?.split("static let")[0] ?? ""
+  const sources = Array.from(cases.matchAll(/^\s*case\s+([^\r\n]+)/gm), match => match[1])
+    .flatMap(line => line.split(",").map(value => value.trim().toLowerCase()))
+  expect(sources.length).toBeGreaterThan(0)
+
+  const readme = readFileSync(join(root, "README.md"), "utf8")
+  const section = readme.split("#### Import from another browser")[1]?.split(/^#{1,4} /m)[0] ?? ""
+  const documented = Array.from(section.matchAll(/^\| ([A-Za-z]+) \|/gm), match => match[1].toLowerCase())
+    .filter(name => name !== "browser")
+  expect(documented.sort()).toEqual(sources.sort())
+})

@@ -239,9 +239,24 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 
 #### Passkeys and profiles (mac app)
 
-Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Tab > Import from Another Browser adds Chrome or Safari bookmarks, Arc sidebar tabs, or Dia tabs and bookmarks (Dia must be running) as folders. Optionally it copies sign-ins (cookies) from Dia, Chrome or Arc into a new profile, after macOS asks for your password (not history or extensions). It can also copy saved passwords into one Keychain item; clicking a login field on the same https site then offers them, private windows included, but not while agent control is on. Details and limits: [ARCHITECTURE.md](ARCHITECTURE.md).
+Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Signing for passkeys: `build.sh` adds the restricted entitlement only when `SIGN_ID` (a Developer ID Application identity), `PROFILE` (a `.provisionprofile` that carries the entitlement) and `TEAM_ID` are all set. Template: `mac/browser.entitlements`.
+
+#### Import from another browser
+
+In a regular macOS window, choose **Import from Another Browser…** from the **Tab** menu or the profile menu. Bookmarks and tabs are added as sidebar folders. An imported tab loads when you first select it.
+
+| Browser | Bookmarks and tabs | Optional imports |
+| --- | --- | --- |
+| Arc | Favorites and pinned sidebar tabs | Sign-ins and saved passwords |
+| Chrome | Bookmarks | Sign-ins, saved passwords, and compatible extensions |
+| Dia | Bookmarks, plus open and pinned tabs when Dia is running | Sign-ins, saved passwords, and compatible extensions |
+| Safari | Bookmarks | None |
+
+Sign-ins, saved passwords, and extensions are copied only when you select their options. Sign-ins always go into a new profile. Imported passwords are protected by the macOS Keychain and offered on the matching HTTPS site, including in private windows. Autofill is unavailable while Agent Control is on. Extension import requires macOS 15.4 or later. Browsing history is excluded.
+
+macOS may ask for file or Keychain access, or for permission to get tabs from Dia. Each bookmark or tab input is limited to 20 MB and 5,000 links before inputs are combined. Nested bookmark and sidebar folders are read up to 32 levels deep.
 
 ### Examples
 

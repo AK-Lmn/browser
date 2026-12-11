@@ -56,8 +56,9 @@ Repo check (grep of `mac/*.swift`, `build.sh`): no `runOpenPanel`, `WKDownload`,
 | 42 | Web push notifications | not possible in WKWebView | L | Not reliable for third-party WKWebView browsers. Use native notifications for app events only. |
 | 43 | Sync across devices | needs Apple entitlement | L | CloudKit entitlement with paid Apple Developer account, or own sync server. |
 | 44 | Translate whole page | buildable now | L | Extract text via JS, batch through `TranslationSession` (macOS 15+), write back to DOM. Translate.swift covers UI strings only. |
+| 45 | Import from another browser | have | - | Bring bookmarks or tabs into sidebar folders and optionally import supported sign-ins, saved passwords, and extensions. See the [import guide](../README.md#import-from-another-browser). |
 
-(44 rows; the top-40 target was exceeded to cover the research list.)
+(45 rows; the top-40 target was exceeded to cover the research list.)
 
 ## Apple requirements
 
