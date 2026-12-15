@@ -56,6 +56,14 @@ export function shellCommand(platform: Platform, env: Env, opts: { pwsh?: boolea
   return { cmd: [shell, "-l"], pty: true, zshShim: /zsh$/.test(shell) }
 }
 
+/** argv that starts the app when it is not running. Darwin keeps the bundle-id launch; other OSes go through the protocol handler. */
+export function launchAppCommand(platform: Platform): string[] {
+  return platform === "darwin" ? ["open", "-b", "si.flisk.browser"] : openUrlCommand(platform, "flisk-browser://")
+}
+
+// The platform the engine runs on. BROWSER_PLATFORM stubs it (tests only) so Windows behaviour is checkable on any OS.
+export const currentPlatform = (): Platform => process.env.BROWSER_PLATFORM || process.platform
+
 /** argv that kills a process and its children on win32 (taskkill /T /F); null on POSIX, where the process group is signalled instead. */
 export function killTreeCommand(platform: Platform, pid: number): string[] | null {
   if (platform !== "win32") return null
