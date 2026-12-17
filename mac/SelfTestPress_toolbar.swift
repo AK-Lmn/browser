@@ -150,20 +150,96 @@ extension SelfTest {
             }
         }
 
-        register("toolbar-keeps-idle-reload-image-across-tabs") { _, done in
+        register("toolbar-reuses-reload-and-stop-images-across-loads") { _, done in
+            guard let server = SelfTestFileServer() else { return done(.fail("Could not start toolbar fixture")) }
             let toolbar = PageToolbar(url: URLField(frame: .zero))
             let first = WKWebView(frame: .zero)
             let second = WKWebView(frame: .zero)
-            guard let image = toolbar.reload.image else { return done(.fail("Initial reload image is missing")) }
-            toolbar.bind(to: first)
-            toolbar.bind(to: second)
-            toolbar.bind(to: second)
-            guard toolbar.reload.image === image,
-                  toolbar.reload.toolTip == L("tip.reload"),
-                  toolbar.reload.accessibilityLabel() == L("tip.reload") else {
-                return done(.fail("Binding an idle tab changed the reload image or label"))
+            let finish: Done = { outcome in
+                first.stopLoading()
+                server.stop()
+                done(outcome)
             }
-            done(.pass("Idle tab switches reused the reload image"))
+            guard let reloadImage = toolbar.reload.image else { return finish(.fail("Initial reload image is missing")) }
+            func hasLabel(_ key: String) -> Bool {
+                toolbar.reload.toolTip == L(key) && toolbar.reload.accessibilityLabel() == L(key)
+            }
+            toolbar.bind(to: first)
+            first.load(URLRequest(url: server.url("/toolbar-loading")))
+            expect(within: 3, { first.isLoading && hasLabel("tip.stop") },
+                   pass: "First navigation shows Stop", fail: "Loading did not show Stop") { outcome in
+                guard case .pass = outcome else { return finish(outcome) }
+                guard let stopImage = toolbar.reload.image, stopImage !== reloadImage else {
+                    return finish(.fail("Loading did not swap the image"))
+                }
+                toolbar.reload.toolTip = nil
+                toolbar.reload.setAccessibilityLabel(nil)
+                NotificationCenter.default.post(name: Localizer.didChange, object: nil)
+                guard hasLabel("tip.stop") else { return finish(.fail("Localization did not restore the Stop label")) }
+                toolbar.bind(to: second)
+                guard toolbar.reload.image === reloadImage, hasLabel("tip.reload") else {
+                    return finish(.fail("Idle tab did not restore the Reload image and label"))
+                }
+                toolbar.bind(to: first)
+                guard toolbar.reload.image === stopImage, hasLabel("tip.stop") else {
+                    return finish(.fail("Loading tab did not reuse the Stop image"))
+                }
+                first.stopLoading()
+                expect(within: 3, { !first.isLoading && toolbar.reload.image === reloadImage && hasLabel("tip.reload") },
+                       pass: "Stopping reused the Reload image", fail: "Stopping did not restore Reload") { stopped in
+                    guard case .pass = stopped else { return finish(stopped) }
+                    first.load(URLRequest(url: server.url("/toolbar-loading")))
+                    expect(within: 3, { first.isLoading && toolbar.reload.image === stopImage && hasLabel("tip.stop") },
+                           pass: "Next navigation reused the Stop image", fail: "Next navigation did not reuse Stop", finish)
+                }
+            }
+        }
+
+        register("toolbar-restores-history-buttons-across-tabs") { _, done in
+            guard let server = SelfTestFileServer() else { return done(.fail("Could not start toolbar fixture")) }
+            let toolbar = PageToolbar(url: URLField(frame: .zero))
+            let history = WKWebView(frame: .zero)
+            let empty = WKWebView(frame: .zero)
+            let finish: Done = { outcome in
+                history.stopLoading()
+                server.stop()
+                done(outcome)
+            }
+            toolbar.bind(to: history)
+            history.load(URLRequest(url: server.url("/toolbar-page")))
+            expect(within: 3, { history.title == "Toolbar fixture" && !history.isLoading },
+                   pass: "Fixture loaded", fail: "History fixture did not load") { outcome in
+                guard case .pass = outcome else { return finish(outcome) }
+                history.evaluateJavaScript("history.pushState(null, '', '#second')") { _, error in
+                    guard error == nil else { return finish(.fail("Could not add fixture history")) }
+                    expect(within: 3, { toolbar.back.isEnabled && !toolbar.forward.isEnabled },
+                           pass: "Back enabled", fail: "History did not enable Back") { back in
+                        guard case .pass = back else { return finish(back) }
+                        toolbar.bind(to: empty)
+                        guard !toolbar.back.isEnabled, !toolbar.forward.isEnabled else {
+                            return finish(.fail("Empty tab inherited history buttons"))
+                        }
+                        toolbar.bind(to: history)
+                        guard toolbar.back.isEnabled, !toolbar.forward.isEnabled else {
+                            return finish(.fail("Switching back did not restore Back"))
+                        }
+                        history.goBack()
+                        expect(within: 3, { !toolbar.back.isEnabled && toolbar.forward.isEnabled },
+                               pass: "Forward enabled", fail: "Going back did not enable Forward") { forward in
+                            guard case .pass = forward else { return finish(forward) }
+                            toolbar.bind(to: empty)
+                            guard !toolbar.back.isEnabled, !toolbar.forward.isEnabled else {
+                                return finish(.fail("Empty tab inherited Forward"))
+                            }
+                            toolbar.bind(to: history)
+                            guard !toolbar.back.isEnabled, toolbar.forward.isEnabled else {
+                                return finish(.fail("Switching back did not restore Forward"))
+                            }
+                            finish(.pass("Back and Forward followed the selected tab"))
+                        }
+                    }
+                }
+            }
         }
 
         register("toolbar-reload-stop") { app, done in

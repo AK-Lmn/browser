@@ -17,7 +17,7 @@ final class PageToolbar: NSView {
     let sideDownloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
     let back = HoverButton(symbol: "chevron.backward", key: "tip.back", weight: .semibold)
     let forward = HoverButton(symbol: "chevron.forward", key: "tip.forward", weight: .semibold)
-    let reload = HoverButton(symbol: "arrow.clockwise", label: L("tip.reload"))
+    let reload = HoverButton(icon: PageToolbar.reloadImage)
     let chat = HoverButton(frame: .zero)
     let device = HoverButton(symbol: "ipad.and.iphone", key: "tip.device", args: ["keys": "\u{2325}\u{2318}M"], size: 14)
     let downloads = HoverButton(symbol: "arrow.down.circle", key: "tip.downloads", size: 14)
@@ -33,14 +33,13 @@ final class PageToolbar: NSView {
     private var obs: [NSKeyValueObservation] = []
     private weak var boundWeb: WKWebView?
     private var isLoading = false
-    private var reloadImage: NSImage?
-    private let stopImage = sym("xmark", 14)
+    private static let reloadImage = sym("arrow.clockwise", 14)
+    private static let stopImage = sym("xmark", 14)
     private var reloadTipKey: String { isLoading ? "tip.stop" : "tip.reload" }
 
     init(url: URLField) {
         self.url = url
         super.init(frame: .zero)
-        reloadImage = reload.image
         LocalizedTip.bind(reload, key: { [weak self] in self?.reloadTipKey ?? "tip.reload" })
         translatesAutoresizingMaskIntoConstraints = false
         box.radius = 8
@@ -125,7 +124,7 @@ final class PageToolbar: NSView {
             web.observe(\.isLoading, options: [.initial, .new]) { [weak self] w, _ in
                 guard let self, isLoading != w.isLoading else { return }
                 isLoading = w.isLoading
-                reload.image = isLoading ? stopImage : reloadImage
+                reload.image = isLoading ? PageToolbar.stopImage : PageToolbar.reloadImage
                 let label = L(reloadTipKey)
                 reload.toolTip = label
                 reload.setAccessibilityLabel(label)
