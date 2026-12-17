@@ -88,13 +88,15 @@ func speak(_ text: String, voice: String) throws -> [Int16] {
   let hearer = ControlHearer(ask: controlFliskWords(), onPartial: { _ in }, onTurn: { turn = .success($0) }, onDeaf: { turn = .failure($0) })
   func room(_ seconds: Double) -> [Int16] { (0..<Int(seconds * 16_000)).map { _ in Int16.random(in: -20...20) } }
   let all = room(0.5) + sound + room(25)
-  var at = 0
+  let spoken = 8000 + sound.count           // where the sentence ends
+  var at = 0, quiet = Date()
   while turn == nil, at + 320 <= all.count {
     hearer.take(Array(all[at..<at + 320])); at += 320
+    if at < spoken { quiet = Date() }
     try await Task.sleep(for: .milliseconds(20))
   }
   switch turn {
-  case .success(let words): return words
+  case .success(let words): print(String(format: "  understood %.1f s after the last sound", Date().timeIntervalSince(quiet))); return words
   case .failure(let why): throw ControlError("Could not hear it: \(why)")
   case nil: throw ControlError("Could not hear it: no words came back")
   }
@@ -137,7 +139,7 @@ for sentence in sentences {
           default: break
           }
         })
-      await loop.handle(heard)
+      await loop.handle(controlTidy(heard))   // what the app does with every sentence
       let opened = browser.done.contains {
         if case .openURL(let u) = $0 { return u.hasPrefix("https://docs.new") }
         if case .open(let n) = $0 { return controlAddress(n) == "https://docs.new" }
