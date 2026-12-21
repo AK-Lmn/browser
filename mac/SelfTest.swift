@@ -258,6 +258,24 @@ enum SelfTest {
             done(heard == want ? .pass("announced \(heard.count) times as expected") : .fail("heard \(heard)"))
         }
 
+        register("address-bar-localhost") { app, done in
+            let cases: [(String, String)] = [
+                ("localhost:3000", "http://localhost:3000"),
+                ("localhost:8080/app", "http://localhost:8080/app"),
+                ("localhost", "http://localhost"),
+                ("127.0.0.1:3000", "http://127.0.0.1:3000"),
+                ("[::1]:3000", "http://[::1]:3000"),
+                ("app.localhost:5173", "http://app.localhost:5173"),
+                ("https://localhost:3000", "https://localhost:3000"),
+                ("example.com", "https://example.com"),
+                ("my.server:8000", "https://my.server:8000"),
+                ("notlocalhost.com", "https://notlocalhost.com"),
+                ("hello world", "https://search.flisk.si/?q=hello%20world"),
+            ]
+            let bad = cases.filter { resolve($0.0).absoluteString != $0.1 }.map { "\($0.0) -> \(resolve($0.0).absoluteString)" }
+            done(bad.isEmpty ? .pass("all \(cases.count) address-bar inputs resolve as expected") : .fail(bad.joined(separator: "; ")))
+        }
+
         register("artifacts-row-opens-pages") { app, done in
             guard control(app, label: L("nav.artifacts")) != nil else { return done(.fail("Artifacts row not on screen")) }
             guard let row = app.rows.firstIndex(where: { if case .nav(.artifacts) = $0 { return true }; return false }) else {
