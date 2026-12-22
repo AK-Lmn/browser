@@ -1,0 +1,97 @@
+name: Browser 240 bounded verification
+on:
+  push:
+    branches: [verify/browser-240-bounded]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run toolbar self-tests and record diagnostics
+        timeout-minutes: 5
+        env:
+          SELFTEST_TIMEOUT: 90
+          BROWSER_SELFTEST_ONLY: toolbar-
+        run: |
+          set -o pipefail
+          mkdir -p results
+          sed -i '' 's/swiftc -O /swiftc -Onone /' mac/build.sh
+          sh mac/selftest.sh 2>&1 | tee results/toolbar-selftest.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-240-bounded-app
+          path: |
+            results/toolbar-selftest.txt
+            ~/Library/Application Support/browser/selftest.log
+      - name: Profile toolbar binding on base and PR commits
+        timeout-minutes: 10
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/results"
+          results="$GITHUB_WORKSPACE/results"
+          sw_vers > "$results/environment.txt"
+          uname -m >> "$results/environment.txt"
+          xcodebuild -version >> "$results/environment.txt"
+          cat > "$RUNNER_TEMP/profile-main.swift" <<'SWIFT'
+          import Cocoa
+          import WebKit
+
+          Localizer.shared.load()
+          let app = NSApplication.shared
+          app.setActivationPolicy(.accessory)
+          let toolbar = PageToolbar(url: URLField(frame: .zero))
+          let tabs = (0..<10).map { _ in WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600)) }
+          for tab in tabs { toolbar.bind(to: tab) }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+              for batch in 1...5 {
+                  let start = ProcessInfo.processInfo.systemUptime
+                  for index in 0..<20_000 {
+                      autoreleasepool { toolbar.bind(to: tabs[index % tabs.count]) }
+                  }
+                  let elapsed = ProcessInfo.processInfo.systemUptime - start
+                  print("batch=\(batch) binds=20000 elapsed_ms=\(elapsed * 1000)")
+                  fflush(stdout)
+              }
+              DispatchQueue.main.asyncAfter(deadline: .now() + 3) { app.stop(nil) }
+          }
+          app.run()
+          SWIFT
+          for label in before after; do
+            case "$label" in
+              before) sha=9ba61d6085ae36ac91b20d7921799dd05398ce8a ;;
+              after) sha=0aa77e64f71ea1d177febf16a50677c3a215e031 ;;
+            esac
+            tree="$RUNNER_TEMP/browser-$label"
+            git worktree add --detach "$tree" "$sha"
+            cp "$RUNNER_TEMP/profile-main.swift" "$tree/mac/main.swift"
+            sed -i '' 's/swiftc -O /swiftc -Onone /' "$tree/mac/build.sh"
+            sh "$tree/mac/build.sh"
+            bin="$tree/mac/build/browser.app/Contents/MacOS/browser"
+            "$bin" > "$results/$label-timings.txt" 2> "$results/$label-stderr.txt" &
+            pid=$!
+            if perl -e 'alarm shift; exec @ARGV' 50 xcrun xctrace record --template 'Time Profiler' --attach "$pid" --time-limit 22s --output "$results/$label.trace" > "$results/$label-instruments.txt" 2>&1; then
+              xcrun xctrace export --input "$results/$label.trace" --toc --output "$results/$label-toc.xml"
+              xcrun xctrace export --input "$results/$label.trace" --xpath '/trace-toc/run/data/table[@schema="time-profile"]' --output "$results/$label-samples.xml" || true
+            else
+              cat "$results/$label-instruments.txt"
+            fi
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            cat "$results/$label-timings.txt"
+          done
+          test -d "$results/before.trace" && test -d "$results/after.trace"
+          test "$(grep -c '^batch=' "$results/before-timings.txt")" = 5
+          test "$(grep -c '^batch=' "$results/after-timings.txt")" = 5
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-240-bounded-profile
+          path: results
