@@ -73,7 +73,8 @@ test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const childPid = async () => await pidFile.exists() ? Number((await pidFile.text()).trim()) : 0;
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   try {
-    sh = Bun.spawn(["sh", "-c", '"$1" "$2" & echo $! > "$3"; wait', "browser-engine-test", process.execPath, engine, pidFile.name!], {
+    const parentSrc = `const c = Bun.spawn([process.execPath, ${JSON.stringify(engine)}], { env: process.env, stdout: "ignore", stderr: "ignore" }); require("fs").writeFileSync(${JSON.stringify(pidFile.name)}, String(c.pid)); setInterval(() => {}, 1000);`;
+    sh = Bun.spawn([process.execPath, "-e", parentSrc], {
       stdout: "ignore", stderr: "ignore",
       env: { ...process.env, EXIT_WITH_PARENT: "1", BROWSER_PARENT_POLL_MS: "20", PORT: String(childPort) },
     });
