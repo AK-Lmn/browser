@@ -3,12 +3,13 @@
 // The socket exists only while the user has turned on Tools > Agent Control in the app.
 import { existsSync } from "fs"
 import { homedir } from "os"
+import { appRunningCommand, controlEndpoint, currentPlatform, launchAppCommand, openUrlCommand } from "./platform"
 
 // Tests set BROWSER_CONTROL_SOCK / BROWSER_CONTROL_NO_OPEN so nothing launches the real app.
 const noOpen = () => !!process.env.BROWSER_CONTROL_NO_OPEN || !!process.env.BROWSER_CONTROL_SOCK
 
 export const OFF = "Agent Control is off: call the enable_agent_control tool (the user clicks Allow once in the browser app), or turn on Tools > Agent Control"
-export const controlSock = () => process.env.BROWSER_CONTROL_SOCK || homedir() + "/Library/Application Support/browser/control.sock"
+export const controlSock = () => controlEndpoint(currentPlatform(), process.env, homedir())
 const MAX_OUT = 14000
 
 /** One request over the socket (newline JSON each way). Throws OFF when there is nothing to connect to. */
@@ -16,8 +17,10 @@ const MAX_OUT = 14000
 export async function launchApp(): Promise<void> {
   if (noOpen()) return
   try {
-    const running = Bun.spawnSync(["pgrep", "-f", "browser.app/Contents/MacOS/browser"]).exitCode === 0
-    if (!running) await Bun.spawn(["open", "-b", "si.flisk.browser"]).exited
+    const pf = currentPlatform()
+    const chk = appRunningCommand(pf)
+    const r = Bun.spawnSync(chk.cmd)
+    if (!chk.running(r.exitCode, r.stdout?.toString() ?? "")) await Bun.spawn(launchAppCommand(pf)).exited
   } catch {}
 }
 
@@ -44,10 +47,11 @@ async function rpc1(req: Record<string, unknown>, timeoutMs: number): Promise<an
       socket: {
         open(s) { s.write(JSON.stringify(req) + "\n") },
         data(s, d) {
-          chunks.push(Buffer.from(d))
-          const all = Buffer.concat(chunks), i = all.indexOf(10)
-          if (i < 0) return
-          end(() => { try { const r = JSON.parse(all.subarray(0, i).toString("utf8")); if (r.id !== rid) reject(new Error("reply for another request")); else resolve(r) } catch { reject(new Error("bad reply from Agent Control")) } })
+          // each chunk is appended once and only the new chunk is scanned for the newline (linear in the reply size)
+          const chunk = Buffer.from(d), i = chunk.indexOf(10)
+          if (i < 0) { chunks.push(chunk); return }
+          chunks.push(chunk.subarray(0, i))
+          end(() => { try { const r = JSON.parse(Buffer.concat(chunks).toString("utf8")); if (r.id !== rid) reject(new Error("reply for another request")); else resolve(r) } catch { reject(new Error("bad reply from Agent Control")) } })
           s.end()
         },
         close() { end(() => reject(new Error("Agent Control closed the connection"))) },
@@ -96,6 +100,7 @@ const selProps = {
   selector: { type: "string", description: "CSS selector" },
   role: { type: "string", description: "ARIA role (button, link, textbox, heading, ...); use with name" },
   name: { type: "string", description: "Accessible name (substring, case-insensitive); use with role" },
+  text: { type: "string", description: "Visible text (substring, case-insensitive)" },
 }
 
 export const controlTools = [
@@ -154,7 +159,7 @@ const handlers: Record<string, (a: any) => Promise<any>> = {
   async enable_agent_control() {
     const ready = async () => { if (!existsSync(controlSock())) return false; try { need(await rpc({ op: "tabs" }, 5000)); return true } catch { return false } }
     if (await ready()) return "enabled"
-    if (!noOpen()) { await launchApp(); await Bun.spawn(["open", "flisk-browser://agent-control?enable=1"]).exited }
+    if (!noOpen()) { await launchApp(); await Bun.spawn(openUrlCommand(currentPlatform(), "flisk-browser://agent-control?enable=1")).exited }
     const deadline = Date.now() + (Number(process.env.BROWSER_CONTROL_POLL_MS) || 60000)
     while (Date.now() < deadline) { await new Promise(r => setTimeout(r, 400)); if (await ready()) return "enabled" }
     return "waiting for the user to click Allow in the browser app"

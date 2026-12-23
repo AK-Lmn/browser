@@ -38,7 +38,8 @@ test("a bad or non-http address gets a readable page that says what to type", as
 });
 test("with EXIT_WITH_PARENT=1 it quits when its parent is killed", async () => {
   const f = `${require("os").tmpdir()}/engine-test-${process.pid}.pid`;
-  const sh = Bun.spawn(["sh", "-c", `EXIT_WITH_PARENT=1 PORT=${port + 1} ${process.execPath} ${import.meta.dir}/engine.ts >/dev/null & echo $! > ${f}; wait`], { stdout: "ignore", stderr: "ignore" });
+  const parentSrc = `const c = Bun.spawn([process.execPath, ${JSON.stringify(import.meta.dir + "/engine.ts")}], { env: { ...process.env, EXIT_WITH_PARENT: "1", PORT: "${port + 1}" }, stdout: "ignore", stderr: "ignore" }); require("fs").writeFileSync(${JSON.stringify(f)}, String(c.pid)); setInterval(() => {}, 1000);`;
+  const sh = Bun.spawn([process.execPath, "-e", parentSrc], { stdout: "ignore", stderr: "ignore" });
   await new Promise((r) => setTimeout(r, 1000));
   const pid = Number((await Bun.file(f).text()).trim());
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -148,3 +149,19 @@ test("cancelling a reader request stops receiving the upstream HTML", async () =
     origin.stop(true);
   }
 });
+test("a hung upstream still gets a 502 page instead of an empty reply", async () => {
+  // Origin accepts the connection but never sends headers: the reader's 15 s
+  // upstream budget must outlive Bun.serve's idle timeout, or the client gets
+  // an empty reply and the "Cannot open page" page goes to a dead socket.
+  const origin = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Promise(() => {}) });
+  const p = await up();
+  try {
+    const t0 = performance.now();
+    const r = await fetch(`http://127.0.0.1:${port}/?url=${encodeURIComponent(`http://127.0.0.1:${origin.port}/`)}`);
+    const t = await r.text();
+    expect(r.status).toBe(502);
+    expect(r.headers.get("x-engine-fallback")).toBe("error");
+    expect(t).toContain("Cannot open page");
+    expect(performance.now() - t0).toBeLessThan(16000);
+  } finally { p.kill(); origin.stop(true); }
+}, 20000);

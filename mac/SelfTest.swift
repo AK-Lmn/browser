@@ -246,6 +246,36 @@ enum SelfTest {
                    fail: "address \(address(app, app.tab)), tabs \(before) -> \(app.tabs.count), loads \(loadsBefore) -> \(app.tab.loadID), loading \(app.tab.web.isLoading), field '\(f.stringValue)'", done)
         }
 
+        register("a11y-toast-announced") { app, done in
+            let saved = A11y.announce; var heard: [String] = []
+            A11y.announce = { heard.append($0) }
+            defer { A11y.announce = saved }
+            ToastCenter.show(ToastSpec(body: "selftest toast a11y one", id: "selftest-a11y"))
+            ToastCenter.show(ToastSpec(body: "selftest toast a11y two", id: "selftest-a11y"))   // replacement announces the new text once
+            A11y.say("selftest error a11y"); A11y.say("selftest error a11y")                     // coalesced
+            ToastCenter.dismiss(id: "selftest-a11y")
+            let want = ["selftest toast a11y one", "selftest toast a11y two", "selftest error a11y"]
+            done(heard == want ? .pass("announced \(heard.count) times as expected") : .fail("heard \(heard)"))
+        }
+
+        register("address-bar-localhost") { app, done in
+            let cases: [(String, String)] = [
+                ("localhost:3000", "http://localhost:3000"),
+                ("localhost:8080/app", "http://localhost:8080/app"),
+                ("localhost", "http://localhost"),
+                ("127.0.0.1:3000", "http://127.0.0.1:3000"),
+                ("[::1]:3000", "http://[::1]:3000"),
+                ("app.localhost:5173", "http://app.localhost:5173"),
+                ("https://localhost:3000", "https://localhost:3000"),
+                ("example.com", "https://example.com"),
+                ("my.server:8000", "https://my.server:8000"),
+                ("notlocalhost.com", "https://notlocalhost.com"),
+                ("hello world", "https://search.flisk.si/?q=hello%20world"),
+            ]
+            let bad = cases.filter { resolve($0.0).absoluteString != $0.1 }.map { "\($0.0) -> \(resolve($0.0).absoluteString)" }
+            done(bad.isEmpty ? .pass("all \(cases.count) address-bar inputs resolve as expected") : .fail(bad.joined(separator: "; ")))
+        }
+
         register("artifacts-row-opens-pages") { app, done in
             guard control(app, label: L("nav.artifacts")) != nil else { return done(.fail("Artifacts row not on screen")) }
             guard let row = app.rows.firstIndex(where: { if case .nav(.artifacts) = $0 { return true }; return false }) else {
@@ -800,6 +830,25 @@ enum SelfTest {
             done(got == want ? .pass("paste reached the shell as keystrokes") : .fail("paste sent \(got ?? "nothing")"))
         }
 
+        register("terminal-colors-apply-under-the-page-policy") { app, done in
+            // the page's policy has no 'unsafe-inline': xterm's <style> elements (the palette) and style attributes (true colour) must still apply
+            guard TerminalPane.bunPath() != nil else { return done(.skip("needs Bun for the terminal page")) }
+            let wasShown = app.term.shown
+            if !wasShown { app.setPane(.terminal, on: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                let text = "\r\n\u{1b}[38;2;10;200;30mTRUE\u{1b}[0m \u{1b}[31mRED\u{1b}[0m\r\n"
+                app.term.runJS("window.__term.out('\(Data(text.utf8).base64EncodedString())')")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let js = "['TRUE','RED'].map(w => { const s = [...document.querySelectorAll('.xterm-rows span')].find(s => s.textContent === w); return s ? getComputedStyle(s).color : 'absent' }).join(' ')"
+                    app.term.web.evaluateJavaScript(js) { v, _ in
+                        if !wasShown { app.setPane(.terminal, on: false) }
+                        let got = v as? String ?? "nil"
+                        done(got == "rgb(10, 200, 30) rgb(204, 0, 0)" ? .pass("true colour and palette colour applied") : .fail("colours: \(got)"))
+                    }
+                }
+            }
+        }
+
         register("new-agent-without-bun-types-nothing") { app, done in
             // no Bun, no shell: New Agent must not type the command into nothing, and must show the pane with the reason
             guard let h = Harness.all.first(where: { $0.installed }) else { return done(.fail("no agent CLI installed to test with")) }
@@ -890,5 +939,6 @@ enum SelfTest {
         seedPasskeyNoKey(app)
         seedFullscreen(app)
         seedAutocomplete(app)
+        seedControl(app)
     }
 }
