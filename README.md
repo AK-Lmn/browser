@@ -77,7 +77,7 @@ browser is a lightweight browser for simple pages and AI agents, with an escape 
 
 **Shipped today**
 
-- **Mac app:** vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Agent Control (opt-in).
+- **Mac app:** vertical sidebar tabs, command bar and palette, pinned tabs, spaces, profiles, split-view layouts, terminal pane, Control (say it or type it, and the page does it), Agent Control (opt-in).
 - **Bun reader:** static fetch, strip and restyle on 127.0.0.1:7777, as the light preview.
 - **MCP server:** the tools that `tools/list` returns in `engine/mcp.ts`, including page tools that drive the Mac app when Agent Control is on.
 - **Interface languages:** one catalog per language in `mac/i18n/` (see `mac/i18n/README.md`).
@@ -88,7 +88,7 @@ browser is a lightweight browser for simple pages and AI agents, with an escape 
 - **Bun reader** (`engine/engine.ts`, `engine/reader.ts`): static fetch, strip and restyle on 127.0.0.1:7777. It is the light preview in the parallel engine, and it never runs page JavaScript.
 - **MCP server** (`engine/mcp.ts`): `fetch_page`, `search`, `open_in_browser`, `browser_stats`, and the page tools when Agent Control is on.
 - **Terminal pane** (`engine/term.ts`, vendored xterm.js in `engine/vendor/`).
-- **Tests:** `bun test` runs every engine test and passes (checked on Bun 1.4.4, Linux). Run it for the current count. The Swift self-tests need macOS (`mac/selftest.sh`).
+- **Tests:** `bun test` runs every engine test and passes (checked on Bun 1.4.4, Linux). Run it for the current count. The Swift self-tests need macOS (`mac/selftest.sh`). `sh mac/voice-test.sh --replay` speaks a request and checks what Control does with it, on a fake page; it needs macOS and the internet.
 
 **Planned, not built:** the multi-process native engine (Rust core, html5ever, QuickJS-ng, own layout and PDF writer), the `browser fetch --dump html|md|png|pdf` CLI, the networking process, the OS sandbox and the CI size and startup budgets. See [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md). `src/` holds only a stub entry point (`src/index.ts`, which prints a version).
 
@@ -112,9 +112,9 @@ cd mac && sh build.sh        # build the app (macOS)
 open build/browser.app
 ```
 
-`bun test` ends with `95 pass` and `0 fail`. To build from a checkout, run `cd mac`, then `sh build.sh`.
+To build from a checkout, run `cd mac`, then `sh build.sh`.
 
-To check the reader, run `bun engine/engine.ts`. A good run prints `bun engine on http://127.0.0.1:7777`, and opening `http://127.0.0.1:7777/?url=https://example.com` shows the stripped page. The CI workflow in `.github/workflows/ci.yml` runs `bun test`, starts the reader and runs `sh build.sh` on a fresh runner on every push and pull request.
+To check the reader, run `bun engine/engine.ts`. A good run prints `bun engine on http://127.0.0.1:7777`, and opening `http://127.0.0.1:7777/?url=https://example.com` shows the stripped page.
 
 To give an AI agent the MCP tools, add the server to Claude Code with an absolute path (or run `claude` in this repo, which reads `.mcp.json`):
 
@@ -132,7 +132,7 @@ Page tools need Agent Control, which is off by default. Turn it on in **Tools > 
 - writes `Info.plist` (version from `package.json`, build number from the git SHA, bundle id `si.flisk.browser`, URL schemes `flisk-browser`, `http` and `https`);
 - ad hoc code-signs the app with no entitlements. Signing with a Developer ID and the passkey entitlement is covered in [Passkeys and profiles](#passkeys-and-profiles-mac-app).
 
-The app finds `engine/` relative to its own executable path, so keep the build inside the checkout (`mac/build/` is what `build.sh` writes).
+A build left in `mac/build/` runs `engine/` from the checkout; a copy moved elsewhere, such as to `/Applications`, runs the one `build.sh` put in its Resources.
 
 | [![Discord](https://img.shields.io/badge/discord-join-5865F2?labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/qMu5Xn8Kaq) | Join the Flisk Discord to ask a question, get help picking a task, or talk to other people running Flisk. |
 | :--- | :--- |
@@ -157,6 +157,8 @@ The app finds `engine/` relative to its own executable path, so keep the build i
 ### Usage
 
 **MCP server.** `engine/mcp.ts` is a zero-dependency MCP server (stdio). Tools: `fetch_page` (`url`, optional `js`: `"auto"` default, `true`, `false`) and `search` (search.flisk.si, same `js`), `open_in_browser` (opens a tab in the Mac app via the `flisk-browser://` URL scheme), `browser_stats`, plus tools that drive the real app (WKWebView, so JS-rendered pages work, and far cheaper than screenshots). Every output is capped and says when it is truncated.
+
+Send one JSON-RPC 2.0 request per line. The server returns `-32700` for malformed JSON, `-32600` for invalid requests or unsupported batches and `-32602` for missing `tools/call` params, unknown tools or invalid argument names, types or enum values. For `js` on `fetch_page` and `search`, use the string `"auto"` or a JSON boolean. A request `id` must be a string or number. Tool failures such as Agent Control being off still return `result.isError`.
 
 <details>
 <summary><kbd>Page and app tools</kbd></summary>
@@ -217,6 +219,22 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 
 **Debug hook.** `open --env BROWSER_DEMO=<state> mac/build/browser.app` opens a UI state at launch for screenshots: `palette`, `plus`, `tip`, `toast`, `terminal`, `layouts`, `sidechat`, `tools`, `pins`, `ports`, `connections`, `resources`, `updates`, `awake`, `device`, `simulator`, `language`, `welcome`. Popovers close when the app loses focus, so capture them within a few seconds of launch. Demo launches never write the saved layout or session. The terminal swaps the shell prompt for a plain one (zsh only) because powerline glyphs need a patched font that is not shipped.
 
+#### Fix in Flisk Code
+
+Select text on a page and a small box offers **Fix in Flisk Code**, **Ask agent to fix** and **Copy**. The Annotate bar has the Fix in Flisk Code button too. It opens `flisk-code://new?q=...` with the page address (no query or fragment), the highlighted text, the text around it, the element and the page title. Page text is quoted and labelled as data, and Flisk Code only puts it in the message box, so you read it and send it. The box does not appear in text fields. Without a Flisk Code that opens these links, the prompt is copied instead.
+
+#### Control: say it or type it
+
+Press the sound wave button in the toolbar, or press `Control+Option+Space` once (add `Command` if your Mac switches keyboard language with those keys), and talk. Nothing to hold: it starts when you pause, and listens on, also while it works or asks, until you press again, press Esc, say "stop", type, or leave the window. Say something new and it does that instead. After "open Google Chrome" it goes on in Chrome: it keeps listening there for requests, and addresses open there. In any other app the microphone is off. It remembers the last few requests while the panel is open. It works on the page you have open, with no extension, no second app and no Accessibility permission.
+
+- **Simple commands need no AI to plan them, and typed ones send nothing:** "scroll down", "click Archive", "open pull requests" (a link on the page, an open tab, or a search), "open github.com", "go back", "new tab", "type hello", "press escape", "left" or "down" (arrow keys, which move a game).
+- **Anything else uses Flisk's free AI**, with no key and no sign-in, up to a daily limit for each person and for everybody. The gear in the panel changes it: a free Flisk key for more requests, the Claude Code you are signed in to on this Mac (no key, your own plan), Claude with an API key, a model in Ollama on this Mac, or no AI at all. Your words, the page's visible controls and a little of its text are sent to that AI. Flisk's free AI can pass them to outside providers of free models, so for private pages type, and use Ollama.
+- **It asks first** before it sends, posts, buys, deletes, submits a form, or presses a button you did not name. `Escape` stops it.
+- **It never reads or types into** fields it can tell are for passwords, cards or one-time codes, from their type or their name. A site can label one in a way it misses. In a private window it never listens and never uses an AI.
+- **Hearing runs on Flisk inference**, with no key, no download and no macOS Dictation. This Mac finds where somebody speaks and sends only that, and Flisk turns it into words and does not keep the sound. The microphone icon is red while it listens. Words take about one to three seconds after you stop talking, sometimes more. There is a daily limit for each person and for everybody. Typing always works and sends no sound.
+
+It cannot see inside frames from other sites, or things drawn on a canvas. The same idea for every other Mac app is [Flisk Control](https://github.com/flisk-sh/control).
+
 ### Configuration
 
 | Setting | Default | What it changes |
@@ -227,6 +245,7 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 | `BROWSER_RENDER_MAX` | `4` | Renders that run at once. The rest queue. |
 | `BROWSER_AGENT_MAX_TABS` | `64` | Cap on background tabs opened by agents. |
 | `BROWSER_AGENT_IDLE_SEC` | `600` | Idle agent tabs are reaped after this many seconds (10 min). |
+| `BROWSER_CONTROL_OLLAMA_PORT` | `11434` | Port of the Ollama on this Mac that Control uses when you chose Ollama. |
 | `BROWSER_AGENT_CONTROL=1` | off | Turns Agent Control on for one run (tests) without saving. |
 | `BROWSER_DEMO=<state>` | unset | Opens a UI state at launch for screenshots (see Debug hook). |
 | `BROWSER_LANG=<code>` | system language | Forces an interface language. |
@@ -239,9 +258,24 @@ How it works: `engine/term.ts` (Bun, native pty via `Bun.spawn` `terminal`) runs
 
 #### Passkeys and profiles (mac app)
 
-Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Tab > Import from Another Browser adds Chrome or Safari bookmarks, Arc sidebar tabs, or Dia tabs and bookmarks (Dia must be running) as folders. Optionally it copies sign-ins (cookies) from Dia, Chrome or Arc into a new profile, after macOS asks for your password (not history or extensions). It can also copy saved passwords into one Keychain item; clicking a login field on the same https site then offers them, private windows included, but not while agent control is on. Details and limits: [ARCHITECTURE.md](ARCHITECTURE.md).
+Passkeys on every site need an Apple entitlement this build does not have yet; until then a failed passkey prompt offers "Sign in with system browser". Profiles (Option+Cmd+P) isolate cookies and logins, and "Sign in with Flisk" makes one from your account.flisk.si identity. Details and limits are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Signing for passkeys: `build.sh` adds the restricted entitlement only when `SIGN_ID` (a Developer ID Application identity), `PROFILE` (a `.provisionprofile` that carries the entitlement) and `TEAM_ID` are all set. Template: `mac/browser.entitlements`.
+
+#### Import from another browser
+
+In a regular macOS window, choose **Import from Another Browser…** from the **Tab** menu or the profile menu. Bookmarks and tabs are added as sidebar folders. An imported tab loads when you first select it.
+
+| Browser | Bookmarks and tabs | Optional imports |
+| --- | --- | --- |
+| Arc | Favorites and pinned sidebar tabs | Sign-ins and saved passwords |
+| Chrome | Bookmarks | Sign-ins, saved passwords, and compatible extensions |
+| Dia | Bookmarks, plus open and pinned tabs when Dia is running | Sign-ins, saved passwords, and compatible extensions |
+| Safari | Bookmarks | None |
+
+Sign-ins, saved passwords, and extensions are copied only when you select their options. Sign-ins always go into a new profile. Imported passwords are protected by the macOS Keychain and offered on the matching HTTPS site, including in private windows. Autofill is unavailable while Agent Control is on. Extension import requires macOS 15.4 or later. Browsing history is excluded.
+
+macOS may ask for file or Keychain access, or for permission to get tabs from Dia. Each bookmark or tab input is limited to 20 MB and 5,000 links before inputs are combined. Nested bookmark and sidebar folders are read up to 32 levels deep.
 
 ### Examples
 
@@ -339,6 +373,7 @@ For pages that need JavaScript, `js: "auto"` re-reads thin pages in the app's sa
 
 - **Private addresses are refused.** `fetch_page` and `search` refuse URLs an agent should not reach: hosts that are or resolve to loopback, private (RFC1918), link-local or cloud metadata (169.254.169.254), CGNAT, multicast or unspecified addresses (IPv4, IPv6 and IPv4-mapped), and names ending `.local`, `.internal` or `.localhost`. The check runs before the request and on each of up to 5 redirect hops, and the error names `BROWSER_ALLOW_PRIVATE_FETCH=1`, which turns it off for one run. The app's own reader and the browser are not affected.
 - **Reader answers only the app.** The reader on 127.0.0.1:7777 refuses foreign Host headers, Origin-carrying requests and cross-site fetches. Its output is inert markup: no script, no framing, no outside connections except images.
+- **Control treats the page as data.** Page text can reach the AI you chose, but a plain-code check (`mac/ControlGate.swift`) judges every step it plans, and risky or unexpected steps wait for your yes. Control does not use the Agent Control socket, and its page script runs where the page cannot see it. Keys are kept in `~/.flisk-control/` (mode 0600), shared with the Flisk Control app.
 - **Agent Control is opt-in.** A local process that can reach `~/Library/Application Support/browser/control.sock` (mode 0600) can read and click inside your logged-in pages, so it is off by default, needs one click in the app, and never reaches private windows.
 - **JS rendering is isolated.** The Bun reader never runs page JavaScript. Thin pages are rendered in an isolated, non-persistent WKWebView tab that is closed afterwards.
 - **Terminal pane.**
@@ -423,7 +458,7 @@ The native engine is planned: a Rust core, a headless fetch CLI with `--dump htm
 
 ## 🤝 Contributing
 
-Run the tests with `bun test`. CI runs them on every push and pull request. Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Run the tests with `bun test`. Contributor rules and the bug-fix-with-failing-test rule are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <a href="https://github.com/flisk-sh/browser/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=flisk-sh/browser">

@@ -15,11 +15,32 @@ func searchURL(_ q: String) -> URL? {
     return URL(string: searchTemplate + (t.addingPercentEncoding(withAllowedCharacters: queryValueChars) ?? ""))
 }
 
-/// Address bar and palette: a URL goes as is, a dotted word without spaces gets https://, anything else is a search.
+/// A bare loopback address typed without a scheme (localhost, *.localhost, 127.0.0.1, [::1], optional :port and path) opens over http://,
+/// because local dev servers have no TLS. nil for anything else, including notlocalhost.com.
+func loopbackURL(_ s: String) -> URL? {
+    if s.contains(" ") || s.contains("://") { return nil }
+    let end = s.firstIndex(where: { "/?#".contains($0) }) ?? s.endIndex
+    let authority = String(s[s.startIndex..<end]).lowercased()
+    var host = authority, port = ""
+    if authority.hasPrefix("[") {
+        guard let close = authority.firstIndex(of: "]") else { return nil }
+        host = String(authority[authority.startIndex...close])
+        port = String(authority[authority.index(after: close)...])
+    } else if let colon = authority.firstIndex(of: ":") {
+        host = String(authority[authority.startIndex..<colon])
+        port = String(authority[colon...])
+    }
+    if !port.isEmpty && (!port.hasPrefix(":") || port.count < 2 || !port.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber })) { return nil }
+    guard host == "localhost" || host.hasSuffix(".localhost") || host == "127.0.0.1" || host == "[::1]" else { return nil }
+    return URL(string: "http://" + s)
+}
+
+/// Address bar and palette: a URL goes as is, a bare loopback host gets http://, a dotted word without spaces gets https://, anything else is a search.
 func resolve(_ raw: String) -> URL {
     let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if s.isEmpty { return home }
     if s.contains("://"), let u = URL(string: s) { return u }
+    if let u = loopbackURL(s) { return u }
     if !s.contains(" "), s.contains("."), let u = URL(string: "https://" + s) { return u }
     return searchURL(s) ?? home
 }
@@ -40,13 +61,15 @@ final class PaddedCell: NSTextFieldCell {
 final class Tab {
     private var webStore: WKWebView?
     private let config: WKWebViewConfiguration
-    var onCreate: ((WKWebView) -> Void)?       // makeTab sets the navigation delegate here
+    weak var navigationDelegate: WKNavigationDelegate?   // makeTab sets it; agent tabs have none
+    var onCreate: ((WKWebView) -> Void)?       // makeTab finishes the web view here
     init(config: WKWebViewConfiguration) { self.config = config }
     /// Created on first use, which is also how a discarded or restored-but-never-shown tab comes back.
     var web: WKWebView {
         if let w = webStore { return w }
         let w = WKWebView(frame: .zero, configuration: config)
         w.customUserAgent = UAs.macSafari   // a browser UA, not the bare web-view one (passkey support on GitHub needs it)
+        w.navigationDelegate = navigationDelegate
         webStore = w; onCreate?(w); return w
     }
     var webIfLoaded: WKWebView? { webStore }   // for loops that must not resurrect a tab
@@ -137,6 +160,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     lazy var term = TerminalPane(app: self)
     lazy var chat = ChatPane(app: self)
     lazy var toolsPop = ToolsPopover(app: self)
+    lazy var control = ControlPanel(app: self)
     // status-bar cluster (Status.swift, Probes.swift)
     lazy var keepAwake: KeepAwake = { let k = KeepAwake(); k.onChange = { [weak self] in self?.refreshChips(); self?.awakeTick() }; return k }()
     lazy var portsPop = PortsPopover(app: self)
@@ -241,7 +265,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         side.wantsLayer = true; side.layer?.masksToBounds = true
         sideView = side
 
-        spaceBtn.isBordered = false; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
+        spaceBtn.isBordered = false; spaceBtn.isHidden = true; spaceBtn.alignment = .left; spaceBtn.target = self; spaceBtn.action = #selector(renameSpace)
         spaceBtn.translatesAutoresizingMaskIntoConstraints = false
         LocalizedTip.bind(spaceBtn, "ax.space_name")
 
@@ -251,6 +275,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         bar.isBordered = false; bar.drawsBackground = false; bar.focusRingType = .none
         bar.textColor = Theme.text
         bar.delegate = self; bar.target = self; bar.action = #selector(go)
+        bar.onEndEditing = { [weak self] in self?.showAddress() }
         bar.onFocus = { [weak self] in self?.barFocused() }
         bar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -310,18 +335,23 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         profileBtn.isBordered = false; profileBtn.font = .systemFont(ofSize: 15); profileBtn.target = self; profileBtn.action = #selector(showProfileMenu)
         profileBtn.translatesAutoresizingMaskIntoConstraints = false; profileBtn.imagePosition = .imageOnly
         LocalizedTip.bind(profileBtn, "ax.profile"); refreshProfileButton()
-        side.addSubview(profileBtn)
+        side.addSubview(profileBtn); profileBtn.widthAnchor.constraint(equalToConstant: 28).isActive = true; profileBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        side.addSubview(toolbar.sideToggle); side.addSubview(toolbar.sideDownloads)
+        toolbar.sideToggle.widthAnchor.constraint(equalToConstant: 28).isActive = true; toolbar.sideToggle.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        toolbar.sideDownloads.widthAnchor.constraint(equalToConstant: 28).isActive = true; toolbar.sideDownloads.heightAnchor.constraint(equalToConstant: 28).isActive = true
         side.addSubview(spaceBtn); side.addSubview(grid); side.addSubview(sep1)
         side.addSubview(scroll); side.addSubview(footer)
         gridH = grid.heightAnchor.constraint(equalToConstant: 0)
         scrollTop = scroll.topAnchor.constraint(equalTo: sep1.bottomAnchor, constant: 4)
         sideW = side.widthAnchor.constraint(equalToConstant: SB.width)
         spaceLead = spaceBtn.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 76)
+        let sideHeaderY = spaceBtn.centerYAnchor
         NSLayoutConstraint.activate([
             spaceLead,
-            spaceBtn.trailingAnchor.constraint(lessThanOrEqualTo: profileBtn.leadingAnchor, constant: -4),
-            profileBtn.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12), profileBtn.centerYAnchor.constraint(equalTo: spaceBtn.centerYAnchor),
             spaceBtn.centerYAnchor.constraint(equalTo: side.topAnchor, constant: 23),
+            toolbar.sideToggle.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 106), toolbar.sideToggle.centerYAnchor.constraint(equalTo: sideHeaderY),
+            profileBtn.leadingAnchor.constraint(equalTo: toolbar.sideToggle.trailingAnchor, constant: 6), profileBtn.centerYAnchor.constraint(equalTo: sideHeaderY),
+            toolbar.sideDownloads.leadingAnchor.constraint(equalTo: profileBtn.trailingAnchor, constant: 6), toolbar.sideDownloads.centerYAnchor.constraint(equalTo: sideHeaderY),
             grid.topAnchor.constraint(equalTo: side.topAnchor, constant: 48),
             grid.leadingAnchor.constraint(equalTo: side.leadingAnchor), grid.trailingAnchor.constraint(equalTo: side.trailingAnchor), gridH,
             sep1.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
@@ -344,11 +374,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
         // chrome: top toolbar over the page card, bottom status bar across the whole window
         toolbar.toggle.onClick = { [weak self] in self?.toggleSidebar() }
+        toolbar.sideToggle.onClick = { [weak self] in self?.toggleSidebar() }
+        toolbar.sideDownloads.onClick = { [weak self] in self?.toggleDownloads() }
         toolbar.back.onClick = { [weak self] in self?.goBack() }
         toolbar.forward.onClick = { [weak self] in self?.goForward() }
         toolbar.reload.onClick = { [weak self] in self?.reloadOrStop() }
         toolbar.chat.onClick = { [weak self] in self?.toggleChat() }
         toolbar.tools.onClick = { [weak self] in self?.toggleTools() }
+        toolbar.control.onClick = { [weak self] in self?.toggleControl() }
         toolbar.device.onClick = { [weak self] in self?.toggleDevice() }
         toolbar.downloads.onClick = { [weak self] in self?.toggleDownloads() }
         statusBar.engine.onClick = { [weak self] in self?.toggleEngine() }
@@ -389,7 +422,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             toolbar.leadingAnchor.constraint(equalTo: side.trailingAnchor), toolbarTrail,
             toolbar.topAnchor.constraint(equalTo: root.topAnchor), toolbar.heightAnchor.constraint(equalToConstant: Theme.toolbarH),
         ])   // container, terminal and chat are placed by applyLayout (Layout.swift)
+        control.install(in: root, over: container)
         toolbar.setPrivate(isPrivate)
+        toolbar.downloads.isHidden = sideShown
         refreshChrome()
         claimFocus()
         observeLanguage()
@@ -511,7 +546,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     func makeTab(space: UUID) -> Tab {
         let t = Tab(config: config)
         t.space = space; t.isPrivate = isPrivate
-        t.onCreate = { [weak self] w in w.navigationDelegate = self; w.uiDelegate = self; w.autoresizingMask = [.width, .height] }
+        t.navigationDelegate = self
+        t.onCreate = { [weak self] w in w.uiDelegate = self; w.autoresizingMask = [.width, .height]
+            if self?.control.mic.live == true { w.setAllMediaPlaybackSuspended(true) } }   // Control is listening: no page may talk to it
         return t
     }
     func restore() -> Bool {
@@ -650,6 +687,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         }
         cmd("new", L("cmd.new"), "plus", "⌘T") { [weak self] in self?.newTab() }
         cmd("agent", L("cmd.agent"), "sparkles", nil, L("cmd.agent_sub"), ["agent", "claude", "codex", "ai"]) { [weak self] in self?.newAgent() }
+        cmd("control", L("cmd.control"), "waveform", "\u{2303}\u{2325}Space", L("cmd.control_sub"), ["control", "voice", "talk", "speak", "dictate", "click", "ai"]) { [weak self] in self?.control.open() }
         cmd("annotate", L("cmd.annotate"), "pencil.tip.crop.circle", nil, L("cmd.annotate_sub"), ["annotate", "fix", "contrast", "highlight", "feedback"]) { [weak self] in self?.toggleAnnotate() }
         cmd("close", L("cmd.close"), "xmark", "⌘W") { [weak self] in self?.closeTab() }
         cmd("pin", cur?.pinned == true ? L("cmd.unpin") : L("cmd.pin"), "pin", "⌘D", nil, ["pin", "unpin"]) { [weak self] in self?.togglePin() }
@@ -663,9 +701,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         cmd("addr", L("cmd.addr"), "link", "⌘L") { [weak self] in self?.focusBar() }
         cmd("sidebar", L("cmd.sidebar"), "sidebar.leading", "⌘S") { [weak self] in self?.toggleSidebar() }
         cmd("terminal", L("cmd.terminal"), "terminal", "⌘J", L("cmd.terminal_sub"), ["terminal", "shell", "console", "zsh"]) { [weak self] in self?.toggleTerminal() }
-        cmd("chat", L("cmd.chat"), "bubble.left.and.magnifyingglass", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
+        cmd("chat", L("cmd.chat"), "bubble.left.fill", "⌘;", L("cmd.chat_sub"), ["chat", "ask", "assistant"]) { [weak self] in self?.toggleChat() }
         let dOn = cur?.device.on == true
-        cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "iphone.and.ipad", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
+        cmd("device", dOn ? L("cmd.device_exit") : L("cmd.device"), "ipad.and.iphone", "\u{2325}\u{2318}M", L("cmd.device_sub"), ["device", "responsive", "mobile", "iphone", "ipad", "android", "viewport", "resize"]) { [weak self] in self?.toggleDevice() }
         if dOn { cmd("rotate", L("cmd.rotate"), "rotate.right", "\u{2325}\u{2318}R", nil, ["rotate", "landscape", "portrait"]) { [weak self] in self?.rotateDevice() } }
         if dOn || !q.isEmpty { for p in DeviceCatalog.all where p.id != "responsive" { cmd("device." + p.id, L("cmd.preview_as", ["name": p.display]), p.symbol, nil, "\(Int(p.w)) x \(Int(p.h))", [p.group.lowercased(), "ua", "device", "preview"]) { [weak self] in self?.setDevice(p.id) } } }
         if dOn { for (n, v) in UAs.options { cmd("ua." + n, L("cmd.ua", ["name": uaName(n)]), "person.crop.rectangle", nil, nil, ["ua", "user agent"]) { [weak self] in self?.setUserAgent(v) } } }
@@ -733,6 +771,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         item(tlm, L("menu.files"), #selector(revealFiles), "f", [.command, .shift])
         item(tlm, L("menu.terminal"), #selector(toggleTerminal), "j")
         item(tlm, L("menu.chat"), #selector(toggleChat), ";")
+        item(tlm, L("menu.control"), #selector(toggleControl), "")
         item(tlm, L("menu.annotate"), #selector(toggleAnnotate), "")
         item(tlm, L("menu.agent_settings"), #selector(showAgentSettings), "")
         item(tlm, L("menu.device"), #selector(toggleDevice), "m", [.command, .option])
@@ -800,7 +839,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         container.addSubview(tab.web)
         splitTab = nil
         if tab.device.on { applyDevice() } else { tab.web.customUserAgent = UAs.macSafari; arrangeSplit() }
-        bar.stringValue = tab.shown
+        bar.stringValue = AddressBarDisplay.compact(url: tab.shown, title: tab.title)
+        bar.toolTip = tab.shown
         syncSidebarSelection()
         window.title = tab.title; statusBar.setTitle(tab.title); refreshChrome()
         if let u = tab.pending {
@@ -1144,9 +1184,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     var sideShown = true
     @objc func toggleSidebar() {
         sideShown.toggle()
+        toolbar.toggle.isHidden = sideShown
+        toolbar.downloads.isHidden = sideShown
         NSAnimationContext.runAnimationGroup { $0.duration = reduceMotion ? 0 : 0.2
             self.sideW.animator().constant = self.sideShown ? SB.width : 0
-            self.toolbar.lead.animator().constant = self.sideShown ? 12 : (Localizer.shared.isRTL ? 12 : 84) }
+            self.toolbar.lead.animator().constant = self.sideShown ? 12 : (Localizer.shared.isRTL ? 12 : 116) }
     }
 
     // MARK: favicons (cached in memory and ~/Library/Application Support/browser/favicons/<host>.png)
@@ -1191,7 +1233,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
 
     // MARK: navigation
-    @objc func focusBar() { window.makeFirstResponder(bar) }
+    @objc func focusBar() { bar.stringValue = tab.shown; bar.toolTip = tab.shown; window.makeFirstResponder(bar) }
+    func showAddress() { guard bar.currentEditor() == nil else { return }; bar.stringValue = AddressBarDisplay.compact(url: tab.shown, title: tab.title); bar.toolTip = tab.shown }
     @objc func goBack() { tab.web.goBack() }
     @objc func goForward() { tab.web.goForward() }
     @objc func reloadPage() {
@@ -1298,7 +1341,12 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func startEngine() {
         guard !isPrivate else { return }
-        let bun = NSHomeDirectory() + "/.bun/bin/bun"
+        // The same resolver as the terminal pane (PATH, ~/.bun/bin, /opt/homebrew/bin, ...); without Bun, pages load straight in WebKit.
+        guard let bun = TerminalPane.bunPath() else {
+            bunMode = false
+            engineExit = L("term.no_bun", ["cmd": TerminalPane.bunInstall])
+            return
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bun)
         p.arguments = [engineDir().appendingPathComponent("engine.ts").path]
@@ -1319,7 +1367,10 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             s.engine = nil; s.engineReady = false; s.refreshChrome()
         } }
         engineExit = nil
-        try? p.run(); engine = p
+        do { try p.run(); engine = p } catch {
+            err.fileHandleForReading.readabilityHandler = nil
+            engineExit = error.localizedDescription; bunMode = false
+        }
     }
     @objc func toggleEngine() {
         bunMode.toggle()
@@ -1331,6 +1382,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
 
     // MARK: WKNavigationDelegate
     func owner(_ w: WKWebView) -> Tab? { tabs.first { $0.webIfLoaded === w } }
+    /// Cmd-click on a link opens it grouped; Shift+Cmd-click also brings it to the front. A plain click is unchanged.
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard a.navigationType == .linkActivated, a.modifierFlags.contains(.command),
+              let u = a.request.url, isOpenableWeb(u), let src = owner(w) else { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        openGrouped(u, from: src, foreground: a.modifierFlags.contains(.shift))
+    }
+
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if let h = r.response as? HTTPURLResponse {
             owner(w)?.status = h.statusCode
@@ -1351,10 +1410,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
     }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
         guard let t = owner(w) else { return }
+        if t === tab { statusBar.setLastError(nil) }
         var u = w.url?.absoluteString ?? ""
         if let c = URLComponents(string: u), c.host == "127.0.0.1", let r = c.queryItems?.first(where: { $0.name == "url" })?.value { u = r }
         t.shown = u
-        if t === tab { bar.stringValue = u; stats.resetBlocked(); refreshChrome() }
+        if t === tab {
+            if bar.currentEditor() == nil { bar.stringValue = AddressBarDisplay.compact(url: u, title: t.title); bar.toolTip = u }
+            stats.resetBlocked(); refreshChrome()
+        }
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         guard let t = owner(w) else { return }
@@ -1364,7 +1427,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
         if benchActive { benchDone(t, ms: ms, err: nil); return }
         t.title = (w.title?.isEmpty == false ? w.title! : t.shown)
         reloadSidebar(); save(); fetchFavicon(t)
-        if t === tab { statusBar.setTitle(t.title); window.title = t.title }
+        if t === tab { statusBar.setTitle(t.title); window.title = t.title; if bar.currentEditor() == nil { bar.stringValue = AddressBarDisplay.compact(url: t.shown, title: t.title); bar.toolTip = t.shown } }
         if !t.shown.isEmpty && t.shown != "about:blank" {
             record(t, ms: ms, error: nil)
             if !tipScheduled, let root = window.contentView {
@@ -1383,7 +1446,11 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, WKNavigat
             if t === tab { ToastCenter.show(ToastSpec(body: L("toast.reader_copy"), id: "fallback")) }
         }
         record(t, ms: Int(Date().timeIntervalSince(t.t0) * 1000), error: e.localizedDescription)
-        if t === tab { statusBar.flash(L("status.error", ["msg": e.localizedDescription])) ; window.title = L("win.error") }
+        if t === tab {
+            let msg = L("status.error", ["msg": e.localizedDescription])
+            statusBar.flash(msg); statusBar.setLastError(msg); A11y.say(msg)
+            window.title = L("win.error")
+        }
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(w, e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
