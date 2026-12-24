@@ -1,6 +1,6 @@
-import { readPage } from "../engine/reader"
+import { readPage } from "../../engine/reader"
 
-// Run with bun bench/reader-attributes.ts from the checkout to measure.
+// Run with bun docs/bench/reader-attributes.ts from the checkout to measure.
 const fixtures = new Map([
   ["attributes", ('<span class="example" id="sample" title="text" data-a="one" data-b="two" data-c="three">x</span>').repeat(50_000)],
   ["bare", "<span>x</span>".repeat(50_000)],

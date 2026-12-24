@@ -246,7 +246,7 @@ final class LanguagePicker: Surface, NSTextFieldDelegate {
         section("lang.sec_ui", withUI); section("lang.sec_nearest", nearest); section("lang.sec_greeting", only)
         doc.frame = NSRect(x: 0, y: 0, width: cols * (cw + gap) - gap, height: max(y, 10))
         let nUI = L_.catalogs.count, nG = L_.greetings.count
-        foot.stringValue = L("lang.footer", ["a": nUI, "b": nG]) + (all.isEmpty ? "" : "")
+        foot.stringValue = L("lang.footer", ["a": nUI, "b": nG])
         if all.isEmpty { let n = label(L("lang.none"), size: 13, color: Theme.text3); n.frame = NSRect(x: 2, y: 4, width: 500, height: 18); n.translatesAutoresizingMaskIntoConstraints = true; doc.addSubview(n); headers.append(n) }
         highlight(code: order.indices.contains(pos) ? order[pos].code : "")
     }
@@ -348,7 +348,7 @@ extension App {
         sideView?.userInterfaceLayoutDirection = d; toolbar.userInterfaceLayoutDirection = d; statusBar.userInterfaceLayoutDirection = d
         spaceLead?.constant = 76
         toolbarTrail?.constant = -10
-        if !sideShown { toolbar.lead.constant = 84 }
+        if !sideShown { toolbar.lead.constant = Localizer.shared.isRTL ? 12 : 116 }
         bar.baseWritingDirection = .leftToRight                // URLs are always left-to-right
         bar.alignment = rtl ? .right : .left
         rootView?.needsLayout = true
