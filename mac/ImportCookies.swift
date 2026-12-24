@@ -46,12 +46,21 @@ enum CookieImport {
         return key(password: password)
     }
 
+    /// Chromium's format: AES-128-CBC, a fixed IV and PKCS#7 padding. It is theirs, so it cannot be changed here, and these
+    /// values are only read on this Mac: nobody can submit changed ones and learn from the answer.
     static func crypt(_ op: Int, _ data: [UInt8], key: [UInt8]) -> [UInt8]? {
         let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128)
-        var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128), n = 0
-        let status = CCCrypt(CCOperation(op), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, key.count, iv,
-                             data, data.count, &out, out.count, &n)
-        return status == kCCSuccess ? Array(out[0..<n]) : nil
+        var cryptor: CCCryptorRef?
+        // the mode and padding are named one by one, so what Chromium's format asks for is visible here
+        guard CCCryptorCreateWithMode(CCOperation(op), CCMode(kCCModeCBC), CCAlgorithm(kCCAlgorithmAES), CCPadding(ccPKCS7Padding),
+                                      iv, key, key.count, nil, 0, 0, 0, &cryptor) == kCCSuccess else { return nil }
+        defer { CCCryptorRelease(cryptor) }
+        var out = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128), n = 0, tail = 0
+        let done = out.withUnsafeMutableBytes { o in
+            CCCryptorUpdate(cryptor, data, data.count, o.baseAddress, o.count, &n) == kCCSuccess
+                && CCCryptorFinal(cryptor, o.baseAddress! + n, o.count - n, &tail) == kCCSuccess
+        }
+        return done ? Array(out[0..<n + tail]) : nil
     }
 
     /// "v10" + AES-128-CBC. Newer databases put SHA-256 of the host before the value. A wrong key or damaged bytes give nil.

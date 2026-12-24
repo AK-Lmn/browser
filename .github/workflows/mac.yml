@@ -1,0 +1,21 @@
+name: mac
+on:
+  pull_request:
+  push:
+    branches: [initial]
+permissions:
+  contents: read
+
+# a new push to a PR stops the run for the commit before it; other events never share a group (flisk-sh/gel ADR 0015)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    # Ratchets for the Mac app: every icon name must be a real SF Symbol, and all of mac/ must compile.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh mac/check-symbols.sh
+      - run: cd mac && xcrun swiftc -typecheck *.swift
